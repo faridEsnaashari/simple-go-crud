@@ -26,7 +26,25 @@ func SaveListHandler(req *http.Request) (List, errorx.HandledError) {
 	return SaveListService(req.Context(), data)
 }
 
-func UpdateListHandler(req *http.Request) (List, errorx.HandledError) {
+func UpdateListHandler(req *http.Request) ([]List, errorx.HandledError) {
+	var l UpdateListDto
+
+	data, err, serverErr := dtox.ValidateDto(req.Body, l, dtox.BodyParser)
+
+	if serverErr != nil {
+		return nil, errorx.InternalError(serverErr)
+	}
+
+	if err != nil {
+		return nil, errorx.ValidationError(err)
+	}
+
+	r, e := UpdateListService(req.Context(), data)
+
+	return r, e
+}
+
+func UpdateListByIdHandler(req *http.Request) (List, errorx.HandledError) {
 	var l UpdateListDto
 
 	id, pathError := dtox.PathParser(req.PathValue("id"))
@@ -45,7 +63,7 @@ func UpdateListHandler(req *http.Request) (List, errorx.HandledError) {
 		return List{}, errorx.ValidationError(err)
 	}
 
-	r, e := UpdateListService(req.Context(), id, data)
+	r, e := UpdateListByIdService(req.Context(), id, data)
 
 	return r, e
 }

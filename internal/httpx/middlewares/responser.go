@@ -3,6 +3,8 @@ package middlewares
 import (
 	"encoding/json"
 	"net/http"
+
+	logx "a.com/test/internal/httpx/logs"
 )
 
 type ResponseStatus string
@@ -34,6 +36,7 @@ func WithResponser(
 		w.WriteHeader(status)
 		err := json.NewEncoder(w).Encode(result)
 		if err != nil {
+			logx.Error("RESPONSE_ENCODE_ERROR", "err", err)
 			return Response{
 				Status:     FailedResponseStatus,
 				HttpStatus: http.StatusInternalServerError,

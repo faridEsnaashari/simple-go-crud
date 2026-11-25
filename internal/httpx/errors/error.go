@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net/http"
 
+	"a.com/test/internal/database"
 	dtox "a.com/test/internal/httpx/dto"
 )
 
@@ -32,6 +33,14 @@ func ValidationError(errors []dtox.DtoValidationFailed) HandledError {
 }
 
 func DatabaseError(err error) HandledError {
+	if err == database.ErrGormNotFound {
+		return HandledError{
+			ErrorStatus: http.StatusNotFound,
+			Reason:      "record not found in database",
+			Message:     err.Error(),
+		}
+	}
+
 	return HandledError{
 		ErrorStatus: http.StatusInternalServerError,
 		Reason:      "database error",

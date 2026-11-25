@@ -40,7 +40,8 @@ func main() {
 
 	mux.HandleFunc("GET /list", middlewares.Config(list.ReadAllListHandler))
 	mux.HandleFunc("POST /list", middlewares.Config(list.SaveListHandler))
-	mux.HandleFunc("PUT /list/{id}", middlewares.Config(list.UpdateListHandler))
+	mux.HandleFunc("PUT /list/{id}", middlewares.Config(list.UpdateListByIdHandler))
+	mux.HandleFunc("PUT /list/", middlewares.Config(list.UpdateListHandler))
 	mux.HandleFunc("DELETE /list/{id}", middlewares.Config(list.DeleteListHandler))
 	config := common.GetMainConfigs()
 

@@ -34,7 +34,7 @@ func NewGorm(sqlDB *sql.DB) (*gorm.DB, error) {
 	return repo, nil
 }
 
-func GetTradiionalRepo(tx *gorm.DB) *gorm.DB {
+func GetTradtionalRepo(tx *gorm.DB) *gorm.DB {
 	if tx != nil {
 		return tx
 	}
@@ -43,5 +43,5 @@ func GetTradiionalRepo(tx *gorm.DB) *gorm.DB {
 }
 
 func GetRepo[T any](tx *gorm.DB) gorm.Interface[T] {
-	return gorm.G[T](GetTradiionalRepo(tx))
+	return gorm.G[T](GetTradtionalRepo(tx))
 }
