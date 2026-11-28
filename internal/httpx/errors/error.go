@@ -41,6 +41,14 @@ func DatabaseError(err error) HandledError {
 		}
 	}
 
+	if err == database.ErrGormForeignKey {
+		return HandledError{
+			ErrorStatus: http.StatusBadRequest,
+			Reason:      "record still in use",
+			Message:     err.Error(),
+		}
+	}
+
 	return HandledError{
 		ErrorStatus: http.StatusInternalServerError,
 		Reason:      "database error",

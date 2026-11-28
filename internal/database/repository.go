@@ -29,7 +29,12 @@ func (repo Repository[Model, UpdateModel]) FindAll(
 	ctx context.Context,
 	query gorm.ChainInterface[Model],
 ) ([]Model, error) {
-	items, err := query.Find(ctx)
+	q := query
+	if query == nil {
+		q = repo.Query(nil)
+	}
+
+	items, err := q.Find(ctx)
 	if err != nil {
 		return nil, CreateGromError(err)
 	}
@@ -67,7 +72,12 @@ func (repo Repository[Model, UpdateModel]) Update(
 		})
 	}
 
-	_, e := query.Set(assignments...).Update(ctx)
+	q := query
+	if query == nil {
+		q = repo.Query(nil)
+	}
+
+	_, e := q.Set(assignments...).Update(ctx)
 
 	if e != nil {
 		return nil, CreateGromError(e)
@@ -77,7 +87,7 @@ func (repo Repository[Model, UpdateModel]) Update(
 		return nil, nil
 	}
 
-	lists, err := repo.FindAll(ctx, query)
+	lists, err := repo.FindAll(ctx, q)
 	if err != nil {
 		return nil, err
 	}
@@ -92,7 +102,14 @@ func (repo Repository[Model, UpdateModel]) UpdateById(
 	query gorm.ChainInterface[Model],
 	hasReturn bool,
 ) (Model, error) {
-	r, e := repo.Update(ctx, query, l, hasReturn)
+	q := query
+	if query == nil {
+		q = repo.Query(nil)
+	}
+
+	q = q.Where("id = ?", id)
+
+	r, e := repo.Update(ctx, q, l, hasReturn)
 
 	var zero Model
 
@@ -116,7 +133,12 @@ func (repo Repository[Model, UpdateModel]) DeleteById(
 	id int,
 	query gorm.ChainInterface[Model],
 ) error {
-	if _, err := query.Where("id = ?", id).Delete(ctx); err != nil {
+	q := query
+	if query == nil {
+		q = repo.Query(nil)
+	}
+
+	if _, err := q.Where("id = ?", id).Delete(ctx); err != nil {
 		return CreateGromError(err)
 	}
 
