@@ -1,21 +1,693 @@
-# Project guide
+# Kharj — Project Overview for Claude
 
-Todo list API in Go (`net/http`, MySQL via `database/sql`). Module: `a.com/test`.
+## What is Kharj?
+
+Kharj is a multi-user personal wealth management system. Users manage assets across
+multiple accounts, record payments and incomes, track shared ownership, and settle
+debts automatically. The name "خرج" means "expense" in Persian.
+
+---
+
+## Status — Go Rewrite in Progress
+
+- This repository is the **Go rewrite** of an existing NestJS backend. The **API contract is
+  frozen**: same routes, same `{ success, message, data }` envelope, same paginated shape, same
+  error message strings — so existing API clients and their tests keep working unchanged.
+- This repository is backend only.
+- The repo started as a copy of the learning todo project (`projects/go/3`). The `list` and
+  `item` packages and the module path `a.com/test` are **placeholders** to be removed/renamed.
+- Sections marked **(target)** describe what is being built, not what exists yet. Update the
+  marker when the code lands.
+
+---
 
 ## Treat this as a production app
-- **Do not treat this as a learning or toy project.** Treat it as a complete production application used by many users and developed by many developers.
-- Every recommendation should be what a production team would do: enforced tooling (linters, formatters, CI), reproducible builds, consistent conventions, error handling, context propagation, connection pooling, migrations, testing, observability, graceful shutdown.
-- Don't suggest skipping a practice because "it's just a small project". If a practice is optional, say what it costs and when a team needs it.
+
+- **Do not treat this as a learning or toy project.** Treat it as a complete production
+  application used by many users and developed by many developers.
+- Every recommendation should be what a production team would do: enforced tooling (linters,
+  formatters, CI), reproducible builds, consistent conventions, error handling, context
+  propagation, connection pooling, migrations, testing, observability, graceful shutdown.
+- Don't suggest skipping a practice because "it's just a small project". If a practice is
+  optional, say what it costs and when a team needs it.
 
 ## About the user
-- Experienced backend engineer (TypeScript/Node.js, NestJS, MySQL, Redis, Elasticsearch, RabbitMQ) who is learning Go.
-- Compare with Node/TypeScript equivalents when it helps.
 
-## Working rules
-- **Do not change any file except `CLAUDE.md`.** The user writes all the code themselves to learn.
-- Instead of editing, print the code in the chat, explain it, and review code the user writes.
-- Don't run commands that modify the project (installs, `go get`, `go mod tidy`, generators, migrations) unless the user explicitly asks for that specific command.
+- Experienced backend engineer (TypeScript/Node.js, NestJS, MySQL, Redis, Elasticsearch,
+  RabbitMQ) who is learning Go. This project is the rewrite of their own NestJS system.
+- Compare with Node/TypeScript/NestJS equivalents when it helps.
+
+---
+
+## Working Rules
+
+- **Do not change any file except `CLAUDE.md`.** The user writes all the code themselves to
+  learn. Instead of editing, print the code in the chat, explain it, and review code the user
+  writes.
+- **Don't run commands that modify the project** (installs, `go get`, `go mod tidy`,
+  generators, migrations) unless the user explicitly asks for that specific command.
+- **Never commit or push** unless explicitly asked.
+- **Confirm the full absolute working directory (`pwd`) before referencing a file, on every
+  prompt.** Two near-identical workspaces exist on disk: `projects/go/3` (the learning todo
+  project) and `projects/go/4` (this project). It is easy to silently read or write the wrong one.
+- **Database access for testing/development: STAGE only, never production.** Use the
+  `STAGE_MYSQL_*` variables from `.env` — never the plain `MYSQL_*` variables, which back the
+  real production database. See "Production vs STAGE" below: a command's environment must be
+  chosen explicitly, and `.env` alone cannot tell you which database a command will hit.
+- **Never run database migrations or one-off commands yourself** (`go tool goose ... up`,
+  anything under `cmd/`, anything that changes schema or rewrites stored data) — not even
+  against STAGE. Write the migration/command, verify it builds, and stop; the user runs it
+  when ready. Read-only queries and starting the app against STAGE are fine. If the user
+  explicitly authorizes a one-off exception for a specific command on STAGE, it covers STAGE
+  only, never production, and does not carry over to later requests.
+- **Every change updates the tests in the same change** — logic unit tests and E2E specs. A
+  push is blocked by the pre-push hook if either fails (see Tooling). For any change to an
+  endpoint, DTO, service behaviour, validation, response shape or business rule:
+  1. Update the affected `*_test.go` files and the E2E helpers under `test/`; a removed or
+     changed rule must not leave an assertion that still expects the old one.
+  2. Follow the conventions under "Testing > E2E tests".
+  3. Verify with `go build ./...`, `go vet ./...`, `golangci-lint run ./...` and `go test ./...`.
+     **Do not run the E2E suite yourself unless the user asks** — it creates and deletes real
+     rows in STAGE. Say which specs were added or changed and that they haven't been run.
+  4. Mention any STAGE precondition the new tests rely on (for example a migration the user
+     still has to run).
+- **Never kill a server you didn't start yourself** — the user may have their own backend
+  running (default port from `APP_PORT`). If a default port is taken, that is a signal it is
+  probably the user's, not an obstacle to clear.
+- **Run your own verification servers on a different port and shut them down when done**:
+  `APP_PORT=4006 ...`. Build a binary to a temp path and run that, so the PID you started is the
+  server itself (with `go run` the server is a child of the `go` process, and killing the wrong
+  PID can leave it listening). Kill only PIDs you started, then confirm the port is free with
+  `lsof -nP -iTCP:<port> -sTCP:LISTEN`.
+- **Do not add comments to code.** No doc comments, no inline "why" notes. Explain in chat
+  instead. The only exception is compiler/linter directives that must be comments
+  (`//go:build e2e`, `//nolint:...`). This applies to existing files you are reviewing too.
+
+---
+
+## Maintaining This File
+
+After any change to the project (code, schema, migrations, API routes, conventions, tooling),
+update `CLAUDE.md` in the same change so it stays accurate. Treat this file as part of the
+deliverable — if what changed makes anything here wrong or incomplete, fix it.
+
+---
+
+## Repository Structure
+
+A single Go module, one git repository. The module path is currently `a.com/test`
+(placeholder — to be renamed).
+
+```
+go/4/                          this repo
+├── main.go                    HTTP server entry point
+├── cmd/                       (target) one-off maintenance commands, one binary per command
+├── internal/                  all application code (not importable from outside the module)
+├── test/                      (target) E2E helpers and specs, behind the `e2e` build tag
+├── docker/                    compose.yaml and the local MySQL volume
+├── .githooks/                 versioned git hooks (core.hooksPath)
+├── .golangci.yml              lint + format configuration
+└── CLAUDE.md                  this file
+```
+
+---
+
+## Stack
+
+- **Language:** Go (`go.mod` pins the toolchain)
+- **HTTP:** standard library `net/http` with `http.ServeMux` (method + path patterns)
+- **ORM:** GORM, using the generics API (`gorm.G[T]`) behind a generic repository
+- **Database:** MySQL via `go-sql-driver/mysql`, pool configured in `internal/database/connector.go`
+- **Validation:** `go-playground/validator/v10` through a shared `ValidateDto` helper (singleton validator)
+- **Auth:** JWT (target: `golang-jwt/jwt/v5`), no framework
+- **Money:** `shopspring/decimal` mapped to `DECIMAL(20,8)` (target) — never `float64`
+- **Migrations:** goose, pinned in `go.mod` as a Go tool (`go tool goose`)
+- **Logging:** `log/slog` JSON through the project's `logx` wrapper (event-named records)
+- **Config:** environment variables, `.env` loaded by `godotenv` at startup
+- **Lint/format:** golangci-lint v2 (`gofumpt` + `goimports`), see Tooling
+- **Testing:** standard `testing` package, table-driven tests
+
+### Project Layout (target)
+
+Paths are relative to the repo root. One package per domain under `internal/`, package names
+lowercase with no underscores. A domain package has this file set (only the files it needs):
+
+```
+internal/<domain>/
+├── <domain>.handlers.go       HTTP handlers: parse input, call the service, return the result
+├── <domain>.service.go        orchestration: call repositories and logic functions
+├── <domain>.repository.go     var XRepository = database.NewRepository[X, UpdateX]("table")
+├── <domain>.struct.go         entity struct, update struct (ParseForUpdate), enums
+├── <domain>.dto.go            request DTOs with validate tags
+├── <domain>.logic.go          pure business functions, no I/O (unit-tested)
+└── <domain>_test.go
+```
+
+```
+internal/
+├── common/                    configuration (environment, port, timezone), time helpers
+│                              (Asia/Tehran location, Jalali conversion), pagination type
+├── database/                  connector, GORM setup, generic repository, error translation,
+│   └── migrations/            goose SQL migrations
+├── httpx/
+│   ├── dto/                   ValidateDto, BodyParser, PathParser
+│   ├── errors/                HandledError and its constructors
+│   ├── logs/                  logx wrapper over slog
+│   └── middlewares/           Config chain: WithSafeCall -> WithHandleError -> WithResponser
+│                              -> WithLogger; auth middleware (HasAccess)
+├── auth/                      sign-in handler/service; JWT create + extract
+├── user/                      related users; ResolveTargetUserID
+├── bank/                      hybrid banks (general + user-defined); BankProvider enum
+├── unit/                      hybrid units (general + user-defined)
+├── account/                   accounts; logic: GroupAccountsByUnit
+├── payment/                   logic: SelectAccountsForPayment, SortAccounts, GetPrice,
+│                              RestoreBalance, DeductBalance, HasSufficientBalance;
+│                              payment.category.go: hardcoded categories map
+├── income/                    logic: CalculateUpdatedBalance; income.category.go
+├── exchange/
+├── accountdebt/               AccountDebt entity and repository only (no routes)
+├── debt/                      logic: GroupDebts, NetDebtGroups, BuildDebtSummary
+├── transaction/               logic: MergeAndSortByDate, SlicePage, FetchLimitForPage
+├── uncompletepayment/         parsers/resalat, parsers/pasargad, parsers/mely (SMS text and
+│                              xlsx converters, pure functions)
+└── file/                      xlsx reading helpers, upload handler
+```
+
+### Naming Conventions
+
+- Files: dot-separated lowercase (`payment.service.go`); packages: short lowercase single words.
+- Exported identifiers `PascalCase`, unexported `camelCase`; initialisms uppercase (`ItemID`, `UserID`).
+- Entity struct per table (`Account`), update struct with pointer fields (`UpdateAccount`),
+  request DTOs `CreateXDto` / `UpdateXDto` / `GetAllXDto`.
+- JSON tags are **camelCase** (the frozen API contract); database columns are `snake_case`.
+  GORM's naming turns `ItemID` into `item_id` with no tag.
+- Sentinel errors are `ErrXxx` variables; error messages on the wire are the existing
+  hyphenated strings (`unit-not-found`, `insufficient-balance`).
+
+### Entity Pattern
+
+```go
+type Account struct {
+	ID       int             `json:"id"`
+	UserID   int             `json:"userId"`
+	OwnedBy  int             `json:"ownedBy"`
+	Ballance decimal.Decimal `json:"ballance"`
+	Priority int             `json:"priority"`
+	BankID   int             `json:"bankId"`
+	Bank     *bank.Bank      `json:"bank,omitempty"`
+}
+
+type UpdateAccount struct {
+	Priority *int `json:"priority"`
+}
+
+func (u UpdateAccount) ParseForUpdate() map[string]any {
+	changes := make(map[string]any)
+
+	if u.Priority != nil {
+		changes["priority"] = *u.Priority
+	}
+
+	return changes
+}
+```
+
+- A nullable column is a pointer field (`*int`); a loaded relation is a pointer (`*bank.Bank`).
+- The relation foreign key follows GORM's convention (`BankID` for relation `Bank`), so no
+  `gorm` tag is needed. If a tag is needed, settings are separated by **semicolons**:
+  `gorm:"foreignKey:ItemID;references:ID"`.
+
+### Repository Pattern (target)
+
+Each domain declares one generic repository: `database.NewRepository[Model, UpdateModel](table)`.
+It holds only the table name — nothing runtime-dependent is captured at package
+initialization (a package-level `var` runs before `main`, so a stored database handle would be nil).
+
+- `Query(tx)` returns GORM's chainable builder bound to the table; services add `Where`,
+  `Or`, `Order`, `Joins`, `Preload`, `Limit` directly on it.
+- Terminal methods own error translation: `FindAll(ctx, query)`, `FindOne(ctx, query)`,
+  `Create(ctx, tx, entity)`, `Update(ctx, query, changes)` (updates the non-nil fields from
+  `ParseForUpdate`), `Delete(ctx, query)`, `Count(ctx, query)`.
+- `tx *gorm.DB` is passed explicitly; `nil` means the shared pool. Methods that receive a
+  query do not also take a `tx` — the transaction is bound when `Query(tx)` is called.
+- A missing row is `ErrNotFound` (through `CreateGromError`); services map it to a 404.
+- **Rule:** never do a `Find` + manual existence check. Use `FindOne` and branch on `ErrNotFound`.
+- `UpdateModel` must implement `ParseForUpdate() map[string]any` (enforced by a type
+  constraint). Column names in that map are hardcoded in code, never taken from request keys.
+- Multi-step writes use a transaction helper (`database.WithTransaction`); never a bare `Begin()`.
+
+### Response Format
+
+All responses go through the response middleware:
+
+```json
+{ "success": true, "message": "OPERATION_DONE", "data": { } }
+```
+
+Paginated responses return `{ rows, count }` from the service and are serialized as:
+
+```json
+{ "success": true, "message": "OPERATION_DONE", "data": { "rows": [], "paginationData": { "total": 100 } } }
+```
+
+Failures use the same envelope with `success: false`, the HTTP status from `HandledError`, and
+a short error-message string. 5xx details are logged, never sent to the client.
+
+### Authentication
+
+- `POST /auth/signin` — returns `{ token }` (no signup endpoint yet).
+- The token is a JWT, verified by the `HasAccess` middleware, which stores the user in the
+  request context under a typed key. Handlers read it with a helper, never from a global.
+- Protected routes are wrapped with the auth middleware; the token is sent as
+  `Authorization: Bearer <token>`.
+
+### Coding Rules (strictly enforced)
+
+1. **Errors are values.** Return `error`, wrap with `fmt.Errorf("...: %w", err)`, match with
+   `errors.Is` / `errors.As` (never `==` on a possibly wrapped error). No panics for expected
+   failures; `recover` lives only in the safe-call middleware. A panic in a goroutine you start
+   is not caught by it — recover inside the goroutine.
+2. **`context.Context` is the first parameter** of everything that does I/O. Handlers pass
+   `req.Context()` down; nothing uses `context.Background()` inside a request path.
+3. **No `any` / `interface{}`** except at true boundaries (JSON decoding, `ParseForUpdate`).
+   Prefer generics and concrete types.
+4. **Always braces, no clever one-liners.** `cmp.Or`, `min`/`max`, and `if v, ok := ...; ok`
+   are fine. No generic `If[T]` ternary helper (it evaluates both branches).
+5. **Optional filters** are built with `if` blocks adding to the query chain, never by
+   concatenating SQL.
+6. **Logic in `.logic.go` files.** Business calculation and data transformation are pure
+   functions: data in, data out, no database, no HTTP, no logging.
+7. **Services only orchestrate**: call repositories, call logic functions, return results.
+8. **`PUT` for full updates** (all fields required), **`PATCH`** for partial (pointer-field DTO;
+   `nil` means "not provided").
+9. **SQL safety.** Values go through `?` placeholders. Any `ORDER BY` fragment must come from a
+   whitelist, never from a request value. Group an OR with one parenthesized `Where`, because
+   `Where(A).Where(B).Or(C)` means `A AND B OR C`.
+10. **Logging goes through `logx`** with an UPPER_SNAKE event name; `fmt.Print*`, `log.*` and
+    direct `slog.*` calls are blocked by `forbidigo`.
+11. **Formatting** is `golangci-lint fmt` (gofumpt + goimports with the module path as the local
+    prefix). The editor and the linter must agree.
+12. **File names in code blocks** — every filename in a chat answer goes in a code block.
+
+### Conventions Already Decided
+
+- Services and handlers are **standalone functions**. A struct is introduced only for a
+  dependency or state; the generic repository struct holds just a table name.
+- **Values by default** for DTOs, entities and results; **pointers** for handles
+  (`*gorm.DB`), out-parameters, uncopyable types, and "absent" fields (PATCH, nullable columns).
+- **One receiver kind per type.** A value receiver is required where a value is type-asserted
+  to an interface (for example `EnumValidation` on a DTO).
+- **Optional argument:** variadic if one, an options struct if more, a pointer only when `nil`
+  is conventional.
+- Timestamps are `DATETIME` in `Asia/Tehran`: the driver `Loc`, the MySQL session time zone
+  and API formatting (`2006-01-02 15:04:05`) all use that zone.
+- `ValidateDto` returns `(data, validationFailures, serverError)`; a non-validation error from
+  the validator is a 500, never a pass.
+- The validator is created once at package level.
+
+### Key Business Logic
+
+#### Banks and Units — Hybrid Model
+
+Both follow the same pattern:
+
+- **General** (`userID = nil`) — seeded in the DB, available to all users, not editable via API.
+- **User-defined** (`userID = <id>`) — created by the user, editable, deletable (if unused).
+- `GET /bank` and `GET /unit` return both merged for the requesting user (or, with
+  `?userId=<id>`, merged for a related user's own book — see `ResolveTargetUserID`).
+
+#### Accounts and Shared Ownership
+
+- Each account belongs to a `userId` (the managing user) and has an `ownedBy` (the owner of
+  that share).
+- A single bank+unit combination can have multiple accounts with different `ownedBy` values —
+  this is how shared ownership is modelled.
+- `priority` determines which account/share is drawn from first during a payment.
+
+#### Cross-Book Lookups (`user.ResolveTargetUserID`)
+
+`GET /account`, `GET /bank` and `GET /unit` accept an optional `?userId=<id>` filter that
+looks up that data in a *related* user's own book. Each service resolves it through
+`ResolveTargetUserID(ctx, requestedUserID, user)`:
+
+- No `userId`, or `userId == user.ID` → returns `user.ID`, no DB lookup.
+- Any other `userId` → looked up in `user_relations` (`{ userId: user.ID, relatedTo: userId }`);
+  if no such relation exists, the call fails with `forbidden: user-not-related`. This stops the
+  filter from leaking an arbitrary user's data.
+
+It exists for Exchange's destination side (`toUser`): a client must be able to resolve a
+destination account balance, and the bank/unit it uses, in a different related user's book
+before submitting.
+
+#### Payment Allocation Logic (`payment.logic.go`)
+
+When a payment is created:
+
+1. All accounts matching `{ userId, bankId, unitId }` are fetched, sorted by `priority`.
+2. `SortAccounts` moves the target owner's account to the front.
+3. `SelectAccountsForPayment` deducts from accounts in order until the price is covered.
+4. If an account belonging to a different owner is used, an `AccountDebt` record is created:
+   - `fromUserId` = the account owner whose balance was used
+   - `toUserId` = the payment's target owner (who spent the money)
+
+The whole allocation (balances, payment rows, debts) runs in **one transaction**.
+
+`SelectAccountsForPayment` returns *every* account it considered, including ones it did not
+draw from (`minus: 0`), and `CreatePayment` creates a `Payment` row for each. So the response
+contains a row for the debited account and a zero-amount row for an untouched account.
+
+#### Update Payment
+
+- Reverses the original amount back to the account (`RestoreBalance`).
+- Checks the new amount fits (`HasSufficientBalance`).
+- Applies the new amount (`DeductBalance`).
+- Updates the existing `AccountDebt` amount if one exists.
+- `bankId`, `unitId`, `ownerId` are not updatable (would require full re-allocation).
+
+#### Update Income
+
+- Reverses the original amount from the account (`CalculateUpdatedBalance`) and re-applies the
+  new amount in the same call. No debt logic involved.
+
+#### Exchange
+
+Transfers `fromAmount` out of the caller's own account and `toAmount` into a destination
+account, creating a `Payment` (category `EXCHANGE`) on the source side and an `Income`
+(category `EXCHANGE`) on the destination side.
+
+- The source account is always looked up with `userId: user.ID` — you can only exchange money
+  out of an account **you** manage.
+- `uncompletePaymentId` (optional) is set on the created source-side `Payment`, which makes
+  a pending import converted through Exchange stop appearing in `GET /uncomplete-payments`.
+- The destination account is looked up with `userId: toUser`, not `user.ID`, so the destination
+  can live in a different related user's book, as long as `ownedBy: toOwner` still matches.
+- `toUser` is not persisted on `exchanges`; it is recoverable later through
+  `income.account.userId`.
+
+#### UncompletePayments
+
+Raw bank data (SMS text or xlsx file) is parsed into `UncompletePayment` records. The user
+reviews them and converts them into real `Payment` or `Income` records. Parser dispatch is a
+`switch` on the bank's symbol (`BankProvider`) inside the service — currently `RESALAT` and
+`PASARGAD` for text and xlsx, `MELY` for xlsx upload.
+
+xlsx upload is two calls: `POST /file/upload/bank-payment` (multipart, field `file`) saves the
+file under `./uploads/bank-upload/` and returns its generated filename; that filename is then
+passed as `uploadedFile` to `POST /uncomplete-payments/upload/bank-export` (with `bankId`),
+which reads the file back off disk and parses it. There is no combined upload+parse endpoint.
+
+`GET /uncomplete-payments` includes each row's `account` (with nested `bank`/`unit`/`owner`).
+Converting a pending row is not a dedicated endpoint: a client calls the ordinary
+`POST /payment` or `POST /income` (chosen by the row's `type`) with `uncompletePaymentId`
+set. The list query already excludes any row with a linked payment/income, so a converted row
+simply stops appearing — there is no separate "mark resolved" step.
+
+**Amounts are stored and transmitted raw.** `GetPrice` only floors its input, no scaling. An old
+convention trimmed Rial amounts (÷10000) at storage time; that was removed, and display trimming,
+if any, is a client concern. The one-off backfill commands from the NestJS version
+(`fill-amount-scale*`) are not part of this rewrite.
+
+- **RESALAT** text: 4-line SMS (`account\namount±\nMM/DD_HH:mm\nمانده: remain`), the Jalali
+  month/day assumed to be in the current Jalali year. xlsx: positional columns (the export
+  has no header names); the sign of one column distinguishes payment from income.
+- **PASARGAD** text: the same 4-line SMS shape, same parsing logic. xlsx: the Wepod "account
+  bill" export with named JSON columns — `issuanceDate` (ISO with offset, converted to
+  `Asia/Tehran` before formatting), `amount`, `debtor` (`true` = income, `false` = payment),
+  `afterTxAmount` (→ `remain`), `description` (source CARD/ONLINE guessed by keyword, else UNKNOWN).
+- **MELY** xlsx: the "account turnover" export — 3 metadata rows plus a Persian header row
+  first; transaction rows are recognised by a numeric first column. Jalali date+time → `paidAt`;
+  the type column (`برداشت`/`واریز`) picks payment/income; comma-separated rial strings →
+  `amount`/`remain` (floored); source keywords matched after normalising Arabic `ي`/`ك` to
+  Persian `ی`/`ک`.
+
+#### Recent Activity (Transactions)
+
+`GET /transaction/recent-activity` merges payments and incomes from all of the user's accounts,
+sorted by `paidAt` descending. Since two tables are merged, pagination is manual: fetch
+`page * size` from each source, merge and sort, then slice the requested page. An optional
+`type` (`PAYMENT` | `INCOME`) restricts the feed to one source — the other repository is
+skipped entirely (no query, count `0`). Optional `bankId` / `unitId` / `ownedBy` narrow the
+underlying account lookup; `bankId`+`unitId`+`ownedBy` together identify exactly one account.
+
+#### Account Statistic (Unit Cards)
+
+Two independent endpoints, kept separate so a caller that only needs balances doesn't pay for
+the weekly Payment/Income queries:
+
+- `GET /account/static/group-by-unit` — accounts grouped by unit (`unitId, unit, total,
+  accountCount`), sorted by `total` descending. There is no server-side "top N units"; a caller
+  takes the first N of this sorted array.
+- `GET /account/static/weekly-payment-income` — `unitId, weeklyIncome, weeklyPayment`, summing
+  that unit's income/payment rows with `paidAt` in the last 7 days. Every unit the user has an
+  account in is present even with zero activity, so a caller can merge by `unitId`.
+
+Both accept the same optional `unitId` filter.
+
+#### Debts (read-only — there is no create-debt endpoint)
+
+`AccountDebt` rows are only created as a side effect of payment allocation. The Debt package
+only lists and summarizes them. Both endpoints scope to debts the requesting user is part of
+(`fromUserId = user OR toUserId = user`) and narrow by the underlying payment's account with the
+same `bankId` / `unitId` condition.
+
+- `GET /debt` — paginated, ungrouped, ordered `createdAt` descending. Filters: `fromUserId`,
+  `toUserId` (each ANDed on top of the self-involvement scope), `bankId`, `unitId`.
+- `GET /debt/summary` — grouped and netted. The service fetches *all* matching rows (grouping
+  needs the full set) and hands them to `debt.logic.go`:
+  - `GroupDebts(rows, groupBy)` — sums `amount` per `(bank?, unit, fromUserId, toUserId)`;
+    `groupBy: "bank"` keys on bank+unit, `"unit"` collapses across banks. Default `"bank"`.
+  - `NetDebtGroups(groups)` — for each `(bank?, unit)` and unordered user pair, nets the forward
+    amount against its reverse and emits **one** row in whichever direction the net lands; a
+    pair that nets to exactly `0` is dropped.
+  - `BuildDebtSummary` combines both and returns `totals: { owedToYou, youOwe }` from the
+    current user's perspective, plus the netted rows sorted by `amount` descending.
+
+### API Reference
+
+| Method | Route                                     | Description                                                                              |
+| ------ | ----------------------------------------- | ---------------------------------------------------------------------------------------- |
+| POST   | `/auth/signin`                            | Sign in, returns token                                                                   |
+| GET    | `/user/related-user`                      | Get related users                                                                        |
+| GET    | `/bank`                                   | List banks (general + own, or a related user's book via `userId`)                        |
+| GET    | `/bank/{id}`                              | Get one bank                                                                             |
+| POST   | `/bank`                                   | Create user bank                                                                         |
+| PUT    | `/bank/{id}`                              | Update own bank                                                                          |
+| DELETE | `/bank/{id}`                              | Delete own bank (if unused)                                                              |
+| GET    | `/unit`                                   | List units (general + own, or a related user's book via `userId`)                        |
+| GET    | `/unit/{id}`                              | Get one unit                                                                             |
+| POST   | `/unit`                                   | Create user unit                                                                         |
+| PUT    | `/unit/{id}`                              | Update own unit                                                                          |
+| DELETE | `/unit/{id}`                              | Delete own unit (if unused)                                                              |
+| GET    | `/account`                                | List accounts (filters: ownedBy, bankId, unitId, userId — see Cross-Book Lookups)       |
+| GET    | `/account/static/group-by-unit`           | Balance totals grouped by unit, sorted by balance descending                             |
+| GET    | `/account/static/weekly-payment-income`   | Weekly income/payment totals grouped by unit (last 7 days)                               |
+| GET    | `/account/{id}`                           | Get one account with owner/bank/unit info                                                |
+| POST   | `/account`                                | Create account                                                                           |
+| GET    | `/payment/categories`                     | Payment categories as a map of `{ key, value }` (hardcoded)                              |
+| GET    | `/payment`                                | List payments (filters: bankId, unitId, ownedBy, category)                               |
+| POST   | `/payment`                                | Create payment (runs allocation logic)                                                   |
+| PUT    | `/payment/{id}`                           | Update payment (reverses + re-applies)                                                   |
+| GET    | `/income/categories`                      | Income categories as a map of `{ key, value }` (hardcoded)                               |
+| GET    | `/income`                                 | List incomes (filters: bankId, unitId, ownedBy, category)                                |
+| GET    | `/income/{id}`                            | Get one income                                                                           |
+| POST   | `/income`                                 | Create income                                                                            |
+| PUT    | `/income/{id}`                            | Update income (reverses + re-applies)                                                    |
+| POST   | `/exchange`                               | Transfer between accounts (destination may be a different related user's book via `toUser`) |
+| GET    | `/debt`                                   | List debts, paginated (filters: fromUserId, toUserId, bankId, unitId)                    |
+| GET    | `/debt/summary`                           | Grouped + netted debt totals (filters: groupBy=`bank`\|`unit`, bankId, unitId)           |
+| GET    | `/transaction/recent-activity`            | Merged payment+income feed (filters: `type`, `bankId`, `unitId`, `ownedBy`)              |
+| GET    | `/uncomplete-payments`                    | List pending imports (filters: bankId), includes account/bank/unit                       |
+| POST   | `/uncomplete-payments/text`               | Parse SMS text into a pending import                                                     |
+| POST   | `/uncomplete-payments/upload/bank-export` | Parse an already-uploaded xlsx file (`uploadedFile`) into pending imports                |
+| POST   | `/file/upload/bank-payment`               | Upload the raw xlsx file (multipart, field `file`), returns the saved filename           |
+| DELETE | `/uncomplete-payments/{id}`               | Delete a pending import                                                                  |
+
+---
+
+## Testing
+
+Two layers: unit tests (pure logic, no database) and E2E tests (the real handler chain over
+in-process HTTP against the real STAGE database).
+
+### Unit tests
+
+- `*_test.go` files sit beside the code under test, in table-driven form with `t.Run` subtests.
+- `.logic.go` files and the parsers are pure functions, so they are tested directly with no
+  mocks. Parser fixtures (SMS strings, sample xlsx files) live in a `testdata/` directory.
+- GORM and the repository are never mocked; behaviour that needs a database is covered by the
+  E2E layer.
+
+```bash
+go test ./...                                          # all unit tests (no database)
+go test ./internal/payment -run TestSelectAccountsForPayment -v
+go test -race ./...                                    # with the race detector
+go test -cover ./...                                   # with coverage
+```
+
+### E2E tests (target)
+
+Files live in `test/`, are named `*_e2e_test.go`, and start with the build constraint
+`//go:build e2e`, so a plain `go test ./...` never compiles them. Run:
+
+```bash
+APP_ENV=stage go test -tags=e2e -p 1 ./test/...
+```
+
+`-p 1` runs test packages one at a time, and E2E tests never call `t.Parallel()`: every spec signs
+in as the same fixture "owner" STAGE user and mutates the same account/payment/income rows, so
+concurrent specs would race each other. The E2E bootstrap refuses to run unless `APP_ENV=stage`.
+
+E2E tests hit the real STAGE database and are **not** read-only. Isolation is **self-cleanup,
+not rollback**: every spec removes exactly what it created, through the same API, using
+`t.Cleanup`.
+
+- **One handler factory.** `main.go` and the tests build the HTTP handler through the same
+  exported constructor, so a test goes through the exact middleware chain a real request does.
+  Tests call it in-process (`httptest.NewRecorder` + `handler.ServeHTTP`) — no TCP port.
+- **Fixture users.** Specs authenticate through `POST /auth/signin` with real STAGE credentials
+  from `E2E_TEST_USER_NAME` / `E2E_TEST_USER_PASSWORD` / `E2E_TEST_OTHER_USER_NAME` /
+  `E2E_TEST_OTHER_USER_PASSWORD`. The `owner` user must already have exactly two related users
+  in STAGE; the first related row is the owner themself and the second is the real other user.
+- **Request helper.** `makeReq(t, handler, method, url, body, token)` wraps the recorder, sets
+  `Authorization: Bearer <token>` when a token is given, and returns the parsed
+  `{ success, message, data }` envelope.
+- **Per-domain helpers** live in `test/helpers/<domain>.go`. Each creates through the real
+  endpoints, asserts, and returns what later steps need. Everything a step needs (signed-in
+  users, created accounts, config) is passed in explicitly — never read from ambient state.
+- **Register cleanup the moment something is created, before asserting on it.** If an assertion
+  fails first, the row would otherwise leak into STAGE permanently.
+- **Cleanup order falls out of `t.Cleanup` being LIFO.** Create accounts first and payments
+  later, and payments are deleted before the accounts they reference. Cleanup functions are
+  independent DELETEs; one failing cleanup logs with `t.Errorf` and must not stop the others.
+- **Fresh state per test.** Every test creates its own helpers and fixtures; nothing is shared
+  across tests, so a test never sees another's leftovers and never needs a bank the earlier
+  tests have not used.
+- **Payment helper** reads balances from `POST /payment`'s own response: every account the
+  allocation considered appears, with `amount: 0` for an untouched one, so no extra
+  `GET /account/{id}` is needed. It covers three shapes: pulling from another owner's account
+  (a debt is created), the owner paying from their own funded account (no debt), and a payment
+  for a related user whose own account already covers it (no debt).
+- **Exchange helper** does a fresh `GET /account/{id}` immediately before and after the mutating
+  call, because `POST /exchange` creates a single row and returns no per-account balance.
+- Compare against typed constants (`payment.CategoryFood`), not string literals.
+- Assert on absent optional fields as absent, not as an explicit zero value.
+
+Current spec coverage: sign-in, account creation (duplicate bank+unit+owner rejected), income,
+payment, exchange (plain, converting an Inbox row, an 8-digit amount, amount validation), and
+uncomplete-payment parsing.
+
+---
+
+## Production vs STAGE
+
+The environment is chosen by one variable, `APP_ENV` (target): `stage` or `production`. It is
+**required, with no default** — startup fails if it is missing or unknown. It selects the
+`STAGE_MYSQL_*` variables (database `stage_kharjdb`) or the plain `MYSQL_*` variables (database
+`kharjdb`, the real one). Until the switch exists, the code reads `MYSQL_*` only.
+
+**The trap: `.env` does not decide which database a command hits.** `godotenv.Load()` never
+overrides a variable that is already in the process environment (the same as Node's dotenv). A
+`APP_ENV=production` prefix in a script, Makefile target, shell alias or CI step silently beats
+whatever `.env` says. The only reliable way to know the target is to read the actual command
+line, prefixes included, not `.env`.
+
+- Development, testing and verification commands always spell `APP_ENV=stage` explicitly.
+- Production commands are deliberate user actions, never run by Claude.
+- Unit tests (`go test ./...`) use no database at all.
+- E2E (`-tags=e2e`) refuses to run unless `APP_ENV=stage`.
+
+**Migrations** are separate from the app config. goose reads `GOOSE_DRIVER`, `GOOSE_DBSTRING`
+and `GOOSE_MIGRATION_DIR` from the environment. Stage and production use **separate
+scripts**; the production script forces `main` first as a safety check before touching real
+data. The two scripts must be built from the same variables as the app config and kept in sync
+by hand. The first migration is a **baseline** captured from the existing STAGE schema — the
+existing tables are never rebuilt.
+
+---
 
 ## Tooling
-- Migrations use **goose**, pinned in `go.mod` as a Go tool. Run it with `go tool goose`, for example `go tool goose -dir migrations status`.
-- MySQL runs from `docker/compose.yaml`. Connection settings come from `.env` (`MYSQL_HOST`, `MYSQL_PORT`, `MYSQL_USERNAME`, `MYSQL_PASSWORD`, `MYSQL_DATABASE`).
+
+- **goose** is pinned in `go.mod` as a Go tool: `go tool goose -dir internal/database/migrations status`.
+- **golangci-lint v2** (`.golangci.yml`): `default: standard` plus `lll` (120 columns) and
+  `forbidigo` (no `fmt.Print*`, `log.*` or direct `slog.*`; use `logx`). Formatters `gofumpt`
+  and `goimports` with the module path as the local prefix. Run `golangci-lint run ./...`
+  and `golangci-lint fmt ./...`.
+- **Git hooks** live in `.githooks/` and are enabled with `git config core.hooksPath .githooks`:
+  - `pre-commit` — `golangci-lint run ./...`
+  - `pre-push` (target) — `go test ./...`, then `APP_ENV=stage go test -tags=e2e -p 1 ./test/...`.
+    A push blocks until both pass, so expect pushes to take longer than commits.
+  - `commit-msg` (target) — Conventional Commits; the enforcement tool is not chosen yet.
+- **One-off commands (target)** live under `cmd/<name>/main.go`, one binary per command, run with
+  `go run ./cmd/<name>`. Each loads the same configuration and database setup as `main`,
+  requires an explicit `APP_ENV`, and never hardcodes one. Per the Working Rules, Claude never
+  runs a schema- or data-mutating command: write it, confirm it builds, and stop.
+- **MySQL** runs from `docker/compose.yaml`.
+- **Debugging** uses Delve (`dlv`).
+
+---
+
+## Running the Backend
+
+```bash
+go run .                        # development
+go build -o bin/kharj .         # production build
+```
+
+Environment variables (`.env`). Variables marked (target) are not read by the code yet.
+
+```
+# APP
+APP_ENV=stage                   # (target) stage | production, required
+APP_PORT=8000
+HAS_LOG=true
+TIMEZONE=Asia/Tehran
+
+# MYSQL — production database (target: read only when APP_ENV=production)
+MYSQL_HOST=...
+MYSQL_PORT=...
+MYSQL_DATABASE=...
+MYSQL_USERNAME=...
+MYSQL_PASSWORD=...
+
+# STAGE MYSQL (target: read when APP_ENV=stage; the database for development and testing)
+STAGE_MYSQL_HOST=...
+STAGE_MYSQL_PORT=...
+STAGE_MYSQL_DATABASE=...
+STAGE_MYSQL_USERNAME=...
+STAGE_MYSQL_PASSWORD=...
+
+# GOOSE
+GOOSE_DRIVER=mysql
+GOOSE_DBSTRING=...
+GOOSE_MIGRATION_DIR=internal/database/migrations
+
+# SECRET (target)
+JWT_SECRET_KEY=...
+
+# E2E TEST (target) — must be a real STAGE user (plaintext password), and the owner must
+# already have exactly two related users set up in STAGE
+E2E_TEST_USER_NAME=...
+E2E_TEST_USER_PASSWORD=...
+E2E_TEST_OTHER_USER_NAME=...
+E2E_TEST_OTHER_USER_PASSWORD=...
+```
+
+---
+
+## Shared Conventions
+
+- Amount columns (`amount`, `remain`, `ballance`, `fromAmount`, `toAmount`) are `DECIMAL(20,8)`,
+  not `FLOAT` (a 32-bit float silently rounds anything past about 7 digits, for example
+  `51043170` → `51043200`). In Go they are `decimal.Decimal`, never `float64`. To keep the
+  existing API contract they are serialized as unquoted JSON numbers, and every amount input is
+  validated to at most 15 significant digits and 8 decimals, else `amount-precision-exceeded`.
+  Don't add a plain number field for an amount.
+- Amounts in the DB are stored as raw numbers (no currency formatting) and transmitted raw.
+- Dates are `DATETIME` in `Asia/Tehran`, formatted as `YYYY-MM-DD HH:mm:ss` on the wire.
+- Persian (Jalali) calendar input is supported through the time helpers in `internal/common`.
+- `ballance` (note the spelling) is the field name used throughout — do not correct it.
+- Error messages are hyphenated strings, for example `unit-not-found`, `insufficient-balance`.
+- Payment/income categories are served by `GET /payment/categories` and `GET /income/categories`
+  from a hardcoded map in `payment.category.go` / `income.category.go` — each entry
+  `{ key, value }` keyed by a camelCase name (for example `gymFood: { key: GYM_FOOD,
+  value: "gym food" }`). Adding a category means adding the typed constant *and* the map entry.

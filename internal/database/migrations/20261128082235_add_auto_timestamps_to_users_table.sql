@@ -1,0 +1,13 @@
+-- +goose Up
+UPDATE users SET created_at = NOW() WHERE created_at IS NULL;
+
+UPDATE users SET updated_at = created_at WHERE updated_at IS NULL;
+
+ALTER TABLE users
+  MODIFY created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  MODIFY updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP;
+
+-- +goose Down
+ALTER TABLE users
+  MODIFY created_at DATETIME NULL,
+  MODIFY updated_at DATETIME NULL;

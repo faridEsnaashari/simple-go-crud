@@ -25,6 +25,29 @@ func (repo Repository[Model, UpdateModel]) query(tx *gorm.DB) gorm.CreateInterfa
 	return GetRepo[Model](tx).Table(repo.table)
 }
 
+func (repo Repository[Model, UpdateModel]) FindOne(
+	ctx context.Context,
+	query gorm.ChainInterface[Model],
+) (Model, error) {
+	q := query
+	if query == nil {
+		q = repo.Query(nil)
+	}
+
+	items, err := repo.FindAll(ctx, q)
+	if err != nil {
+		var zero Model
+		return zero, err
+	}
+
+	if len(items) < 1 {
+		var zero Model
+		return zero, nil
+	}
+
+	return items[0], nil
+}
+
 func (repo Repository[Model, UpdateModel]) FindAll(
 	ctx context.Context,
 	query gorm.ChainInterface[Model],
@@ -87,12 +110,12 @@ func (repo Repository[Model, UpdateModel]) Update(
 		return nil, nil
 	}
 
-	lists, err := repo.FindAll(ctx, q)
+	records, err := repo.FindAll(ctx, q)
 	if err != nil {
 		return nil, err
 	}
 
-	return lists, nil
+	return records, nil
 }
 
 func (repo Repository[Model, UpdateModel]) UpdateById(
@@ -143,6 +166,33 @@ func (repo Repository[Model, UpdateModel]) DeleteById(
 	}
 
 	return nil
+}
+
+func (repo Repository[Model, UpdateModel]) FindOneById(
+	ctx context.Context,
+	id int,
+	query gorm.ChainInterface[Model],
+) (Model, error) {
+	q := query
+	if query == nil {
+		q = repo.Query(nil)
+	}
+
+	q = q.Where("id = ?", id)
+
+	r, e := repo.FindAll(ctx, q)
+
+	var zero Model
+
+	if e != nil {
+		return zero, e
+	}
+
+	if len(r) < 1 {
+		return zero, nil
+	}
+
+	return r[0], nil
 }
 
 type WithParseForUpdate interface {

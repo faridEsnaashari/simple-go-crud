@@ -1,0 +1,5 @@
+-- +goose Up
+ALTER TABLE units MODIFY user_id BIGINT UNSIGNED NULL;
+
+-- +goose Down
+ALTER TABLE units MODIFY user_id BIGINT UNSIGNED NOT NULL;

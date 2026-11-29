@@ -1,0 +1,9 @@
+-- +goose Up
+ALTER TABLE accounts MODIFY bank_id BIGINT UNSIGNED NOT NULL;
+
+ALTER TABLE accounts DROP COLUMN bank;
+
+-- +goose Down
+ALTER TABLE accounts ADD COLUMN bank VARCHAR(255) NULL;
+
+ALTER TABLE accounts MODIFY bank_id BIGINT UNSIGNED NULL;

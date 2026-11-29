@@ -1,0 +1,23 @@
+package auth
+
+import (
+	"net/http"
+
+	dtox "a.com/test/internal/httpx/dto"
+	errorx "a.com/test/internal/httpx/errors"
+)
+
+func SinginHandler(req *http.Request) (SigninResponseDto, errorx.HandledError) {
+	var dto SigninDto
+
+	data, err, serverErr := dtox.ValidateDto(req.Body, dto, dtox.BodyParser)
+	if serverErr != nil {
+		return SigninResponseDto{}, errorx.InternalError(serverErr)
+	}
+
+	if err != nil {
+		return SigninResponseDto{}, errorx.ValidationError(err)
+	}
+
+	return SigninService(req.Context(), data)
+}

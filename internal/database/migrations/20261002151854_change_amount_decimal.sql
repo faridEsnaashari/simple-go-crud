@@ -1,0 +1,45 @@
+-- +goose Up
+ALTER TABLE accounts
+  MODIFY ballance DECIMAL(20,8) NOT NULL;
+
+ALTER TABLE payments
+  MODIFY amount DECIMAL(20,8) NOT NULL,
+  MODIFY remain DECIMAL(20,8) NULL;
+
+ALTER TABLE incomes
+  MODIFY remain DECIMAL(20,8) NULL,
+  MODIFY amount DECIMAL(20,8) NOT NULL;
+
+ALTER TABLE exchanges
+  MODIFY from_amount DECIMAL(20,8) NOT NULL,
+  MODIFY to_amount DECIMAL(20,8) NOT NULL;
+
+ALTER TABLE account_debts
+  MODIFY amount DECIMAL(20,8) NOT NULL;
+
+ALTER TABLE uncomplete_payments
+  MODIFY amount DECIMAL(20,8) NOT NULL,
+  MODIFY remain DECIMAL(20,8) NOT NULL;
+
+-- +goose Down
+ALTER TABLE accounts
+  MODIFY ballance FLOAT NOT NULL;
+
+ALTER TABLE payments
+  MODIFY amount FLOAT NOT NULL,
+  MODIFY remain FLOAT NULL;
+
+ALTER TABLE incomes
+  MODIFY remain FLOAT NULL,
+  MODIFY amount FLOAT NOT NULL;
+
+ALTER TABLE exchanges
+  MODIFY from_amount FLOAT NOT NULL,
+  MODIFY to_amount FLOAT NOT NULL;
+
+ALTER TABLE account_debts
+  MODIFY amount FLOAT NOT NULL;
+
+ALTER TABLE uncomplete_payments
+  MODIFY amount BIGINT UNSIGNED NOT NULL,
+  MODIFY remain BIGINT UNSIGNED NOT NULL;

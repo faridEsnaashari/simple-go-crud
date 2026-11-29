@@ -1,0 +1,9 @@
+-- +goose Up
+ALTER TABLE accounts MODIFY unit_id BIGINT UNSIGNED NOT NULL;
+
+ALTER TABLE accounts DROP COLUMN unit;
+
+-- +goose Down
+ALTER TABLE accounts ADD COLUMN unit VARCHAR(255) NULL;
+
+ALTER TABLE accounts MODIFY unit_id BIGINT UNSIGNED NULL;

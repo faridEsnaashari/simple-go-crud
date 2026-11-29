@@ -14,6 +14,10 @@ const (
 	FailedResponseStatus  ResponseStatus = "failed"
 )
 
+type StringReponse struct {
+	Message string `json:"message"`
+}
+
 type Response struct {
 	Status     ResponseStatus `json:"status"`
 	Message    string         `json:"message"`
@@ -26,6 +30,10 @@ func WithResponser(
 ) func(w http.ResponseWriter, r *http.Request) Response {
 	return func(w http.ResponseWriter, r *http.Request) Response {
 		result := f(w, r)
+
+		if message, ok := result.Data.(string); ok {
+			result.Data = StringReponse{Message: message}
+		}
 
 		status := http.StatusOK
 		if result.HttpStatus != 0 && result.HttpStatus != http.StatusOK {

@@ -1,0 +1,12 @@
+-- +goose Up
+CREATE TABLE users (
+  id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,
+  name VARCHAR(100) NOT NULL,
+  related_code BIGINT UNSIGNED NOT NULL UNIQUE,
+  password VARCHAR(1000) NOT NULL,
+  created_at DATETIME NULL,
+  updated_at DATETIME NULL
+);
+
+-- +goose Down
+DROP TABLE users;

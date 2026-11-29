@@ -67,3 +67,15 @@ func InternalError(err error) HandledError {
 		Message:     message,
 	}
 }
+
+func AuthError(err error) HandledError {
+	message := "auth error"
+	if err != nil {
+		message = err.Error()
+	}
+	return HandledError{
+		ErrorStatus: http.StatusUnauthorized,
+		Reason:      "auth error",
+		Message:     message,
+	}
+}

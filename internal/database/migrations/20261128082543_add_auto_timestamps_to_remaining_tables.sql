@@ -1,0 +1,109 @@
+-- +goose Up
+UPDATE user_relations SET created_at = NOW() WHERE created_at IS NULL;
+
+UPDATE user_relations SET updated_at = created_at WHERE updated_at IS NULL;
+
+ALTER TABLE user_relations
+  MODIFY created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  MODIFY updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP;
+
+UPDATE accounts SET created_at = NOW() WHERE created_at IS NULL;
+
+UPDATE accounts SET updated_at = created_at WHERE updated_at IS NULL;
+
+ALTER TABLE accounts
+  MODIFY created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  MODIFY updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP;
+
+UPDATE payments SET created_at = NOW() WHERE created_at IS NULL;
+
+UPDATE payments SET updated_at = created_at WHERE updated_at IS NULL;
+
+ALTER TABLE payments
+  MODIFY created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  MODIFY updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP;
+
+UPDATE incomes SET created_at = NOW() WHERE created_at IS NULL;
+
+UPDATE incomes SET updated_at = created_at WHERE updated_at IS NULL;
+
+ALTER TABLE incomes
+  MODIFY created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  MODIFY updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP;
+
+UPDATE account_debts SET created_at = NOW() WHERE created_at IS NULL;
+
+UPDATE account_debts SET updated_at = created_at WHERE updated_at IS NULL;
+
+ALTER TABLE account_debts
+  MODIFY created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  MODIFY updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP;
+
+UPDATE exchanges SET created_at = NOW() WHERE created_at IS NULL;
+
+UPDATE exchanges SET updated_at = created_at WHERE updated_at IS NULL;
+
+ALTER TABLE exchanges
+  MODIFY created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  MODIFY updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP;
+
+UPDATE uncomplete_payments SET created_at = NOW() WHERE created_at IS NULL;
+
+UPDATE uncomplete_payments SET updated_at = created_at WHERE updated_at IS NULL;
+
+ALTER TABLE uncomplete_payments
+  MODIFY created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  MODIFY updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP;
+
+UPDATE units SET created_at = NOW() WHERE created_at IS NULL;
+
+UPDATE units SET updated_at = created_at WHERE updated_at IS NULL;
+
+ALTER TABLE units
+  MODIFY created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  MODIFY updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP;
+
+UPDATE banks SET created_at = NOW() WHERE created_at IS NULL;
+
+UPDATE banks SET updated_at = created_at WHERE updated_at IS NULL;
+
+ALTER TABLE banks
+  MODIFY created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  MODIFY updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP;
+
+-- +goose Down
+ALTER TABLE banks
+  MODIFY created_at DATETIME NULL,
+  MODIFY updated_at DATETIME NULL;
+
+ALTER TABLE units
+  MODIFY created_at DATETIME NULL,
+  MODIFY updated_at DATETIME NULL;
+
+ALTER TABLE uncomplete_payments
+  MODIFY created_at DATETIME NULL,
+  MODIFY updated_at DATETIME NULL;
+
+ALTER TABLE exchanges
+  MODIFY created_at DATETIME NULL,
+  MODIFY updated_at DATETIME NULL;
+
+ALTER TABLE account_debts
+  MODIFY created_at DATETIME NULL,
+  MODIFY updated_at DATETIME NULL;
+
+ALTER TABLE incomes
+  MODIFY created_at DATETIME NULL,
+  MODIFY updated_at DATETIME NULL;
+
+ALTER TABLE payments
+  MODIFY created_at DATETIME NULL,
+  MODIFY updated_at DATETIME NULL;
+
+ALTER TABLE accounts
+  MODIFY created_at DATETIME NULL,
+  MODIFY updated_at DATETIME NULL;
+
+ALTER TABLE user_relations
+  MODIFY created_at DATETIME NULL,
+  MODIFY updated_at DATETIME NULL;
