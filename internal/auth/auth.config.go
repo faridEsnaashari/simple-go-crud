@@ -4,12 +4,12 @@ import (
 	"os"
 )
 
-type AuthConfigs struct {
+type Configs struct {
 	JwtSecret string
 }
 
-func GetAuthConfigs() AuthConfigs {
-	cnf := AuthConfigs{JwtSecret: "123456"}
+func GetConfigs() Configs {
+	cnf := Configs{JwtSecret: "123456"}
 
 	if jwtSecret := os.Getenv("JWT_SECRET"); jwtSecret != "" {
 		cnf.JwtSecret = jwtSecret

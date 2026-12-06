@@ -6,10 +6,10 @@ import (
 	"os"
 	"time"
 
-	"a.com/test/internal/auth"
 	"a.com/test/internal/bootstrap"
 	"a.com/test/internal/common"
 	logx "a.com/test/internal/httpx/logs"
+	"a.com/test/internal/logins"
 	"a.com/test/internal/user"
 )
 
@@ -18,7 +18,7 @@ func main() {
 
 	mux := http.NewServeMux()
 	mux = user.GenerateRoutes(mux)
-	mux = auth.GenerateRoutes(mux)
+	mux = logins.GenerateRoutes(mux)
 
 	config := common.GetMainConfigs()
 	logx.InfoString("MAIN", fmt.Sprintf("running on port: %s", config.AppPort))

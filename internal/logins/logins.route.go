@@ -1,4 +1,4 @@
-package auth
+package logins
 
 import (
 	"net/http"
@@ -7,7 +7,7 @@ import (
 )
 
 func GenerateRoutes(mux *http.ServeMux) *http.ServeMux {
-	mux.HandleFunc("POST /auth/signin", middlewares.Config(SinginHandler))
+	mux.HandleFunc("POST /auth/signin", middlewares.Config(SinginHandler, false))
 
 	return mux
 }

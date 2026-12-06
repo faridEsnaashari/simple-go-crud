@@ -1,4 +1,4 @@
-package user
+package models
 
 import "a.com/test/internal/database"
 

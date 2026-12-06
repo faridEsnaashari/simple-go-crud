@@ -127,51 +127,88 @@ go/4/                          this repo
 - **Lint/format:** golangci-lint v2 (`gofumpt` + `goimports`), see Tooling
 - **Testing:** standard `testing` package, table-driven tests
 
-### Project Layout (target)
+### Project Layout
 
-Paths are relative to the repo root. One package per domain under `internal/`, package names
-lowercase with no underscores. A domain package has this file set (only the files it needs):
+`internal/` holds two kinds of packages:
 
-```
-internal/<domain>/
-├── <domain>.handlers.go       HTTP handlers: parse input, call the service, return the result
-├── <domain>.service.go        orchestration: call repositories and logic functions
-├── <domain>.repository.go     var XRepository = database.NewRepository[X, UpdateX]("table")
-├── <domain>.struct.go         entity struct, update struct (ParseForUpdate), enums
-├── <domain>.dto.go            request DTOs with validate tags
-├── <domain>.logic.go          pure business functions, no I/O (unit-tested)
-└── <domain>_test.go
-```
+1. **Domain packages.** One folder per domain, and **one Go package per folder** (the package name
+   equals the folder name). Everything the domain owns lives flat in that one package: DTOs,
+   configuration, logic, service, handlers and routes. Files are named `<domain>.<layer>.go`.
+2. **`models`.** One shared package that holds **every entity and every repository**, whatever
+   domain it belongs to. Files are named `<entity>.model.go` and `<entity>.repository.go`.
+
+Why `models` is separate: entities (and the repositories that load them) reference each other in
+both directions, for example payment and uncomplete payment. Go forbids import cycles and a package
+is its folder, so per-domain model packages would form a cycle. A single shared leaf package cannot
+be part of a cycle, and its types can point at each other freely. `model` is not used as the name
+because `struct` is a Go keyword and the package holds more than structs; it is `models`.
 
 ```
 internal/
-├── common/                    configuration (environment, port, timezone), time helpers
-│                              (Asia/Tehran location, Jalali conversion), pagination type
-├── database/                  connector, GORM setup, generic repository, error translation,
-│   └── migrations/            goose SQL migrations
-├── httpx/
-│   ├── dto/                   ValidateDto, BodyParser, PathParser
-│   ├── errors/                HandledError and its constructors
-│   ├── logs/                  logx wrapper over slog
-│   └── middlewares/           Config chain: WithSafeCall -> WithHandleError -> WithResponser
-│                              -> WithLogger; auth middleware (HasAccess)
-├── auth/                      sign-in handler/service; JWT create + extract
-├── user/                      related users; ResolveTargetUserID
-├── bank/                      hybrid banks (general + user-defined); BankProvider enum
-├── unit/                      hybrid units (general + user-defined)
-├── account/                   accounts; logic: GroupAccountsByUnit
-├── payment/                   logic: SelectAccountsForPayment, SortAccounts, GetPrice,
-│                              RestoreBalance, DeductBalance, HasSufficientBalance;
-│                              payment.category.go: hardcoded categories map
-├── income/                    logic: CalculateUpdatedBalance; income.category.go
-├── exchange/
-├── accountdebt/               AccountDebt entity and repository only (no routes)
-├── debt/                      logic: GroupDebts, NetDebtGroups, BuildDebtSummary
-├── transaction/               logic: MergeAndSortByDate, SlicePage, FetchLimitForPage
-├── uncompletepayment/         parsers/resalat, parsers/pasargad, parsers/mely (SMS text and
-│                              xlsx converters, pure functions)
-└── file/                      xlsx reading helpers, upload handler
+├── models/                 every entity and repository, one package (package models)
+│   ├── user.model.go           User, UpdateUser (ParseForUpdate), enums
+│   └── user.repository.go      var UserRepository = database.NewRepository[User, UpdateUser]("users")
+├── <domain>/               one package per domain (package <domain>)
+│   ├── <domain>.dto.go         request and response DTOs with validate tags
+│   ├── <domain>.config.go      configuration the domain reads from the environment
+│   ├── <domain>.logic.go       pure business functions, no I/O (unit-tested)
+│   ├── <domain>.service.go     orchestration: call repositories and logic functions
+│   ├── <domain>.handlers.go    HTTP handlers: parse input, call the service, return the result
+│   └── <domain>.route.go       GenerateRoutes(mux): registers the domain's routes
+└── auth/                   JWT sign and verify, bearer-header parsing, JWT config (leaf package)
 ```
+
+A domain only has the files it needs. Domains that exist today: `logins` (dto, service, handlers,
+route; sign-in) and `user` (service, handlers, route). Entities and repositories that exist today: `User`.
+
+Shared infrastructure, with no domain code:
+
+```
+internal/
+├── bootstrap/     logger, .env, database and GORM startup
+├── common/        main configuration (port, time zone, logging), time helpers
+├── database/      connector, GORM setup, generic repository, error translation, migrations/
+├── auth/          JWT primitives (leaf package, see Import Direction)
+└── httpx/
+    ├── dto/           ValidateDto, BodyParser, PathParser
+    ├── errors/        HandledError and its constructors
+    ├── logs/          logx wrapper over slog
+    └── middlewares/   Config chain: WithAuthenticate -> WithSafeCall -> WithHandleError ->
+                       WithResponser -> WithLogger
+```
+
+Planned domains use the same layout: `bank` (BankProvider enum), `unit`, `account`
+(logic: GroupAccountsByUnit), `payment` (logic: SelectAccountsForPayment, SortAccounts, GetPrice,
+RestoreBalance, DeductBalance, HasSufficientBalance; hardcoded categories map), `income` (logic:
+CalculateUpdatedBalance), `exchange`, `accountdebt`, `debt` (logic: GroupDebts, NetDebtGroups,
+BuildDebtSummary), `transaction` (logic: MergeAndSortByDate, SlicePage, FetchLimitForPage),
+`uncompletepayment` (logic: parsers for resalat, pasargad and mely) and `file` (xlsx helpers,
+upload handler). Their entities and repositories (`Bank`, `Unit`, `Account`, `Payment`, `Income`,
+`Exchange`, `AccountDebt`, `UncompletePayment`) go into `models`, not into the domain package.
+
+### Import Direction
+
+- **`models`** imports only `internal/database`, the standard library and third-party packages.
+  It never imports a domain package, `httpx` or `auth`. This keeps it a leaf, so entities may
+  reference each other in both directions.
+- **Domain packages** import `models`, `httpx/*`, `auth` and `database`. A domain imports
+  **another domain only in one direction per pair**; the compiler rejects the other direction.
+- **Two domains must call each other?** Pick, in this order: (1) move the shared piece into a lower
+  package that both import (usually the real answer), (2) the consumer declares a small interface
+  and `main` passes in the concrete implementation (this needs a struct with a constructor
+  instead of standalone functions), (3) publish an event for fire-and-forget side effects.
+  Do not merge two domains just to silence a cycle.
+- **`httpx/middlewares`** imports `models` and `auth`, never a domain package. Domain routes import
+  the middlewares, so a middleware that imported a domain would create a cycle.
+- **`auth`** is a leaf package (JWT sign, verify, bearer parsing, secret config). It is not a
+  domain: the `logins` domain (sign-in) imports the middlewares for its routes, and the middlewares
+  must verify tokens, so with the JWT code inside `logins` that would be the cycle `logins` →
+  `middlewares` → `logins`. Keep `auth` free of any domain import.
+- **Import names:** `models` and the other packages are imported without an alias. Do not name a
+  variable after an imported package (`auth`, `models`, `user`): it shadows the import. In
+  `main.go` the domains are imported as `logins` and `user`.
+- **Checks:** `go list -deps ./...` fails on any import cycle, and
+  `go list -f '{{.ImportPath}}: {{join .Imports " "}}' ./...` prints the graph.
 
 ### Naming Conventions
 
@@ -194,7 +231,7 @@ type Account struct {
 	Ballance decimal.Decimal `json:"ballance"`
 	Priority int             `json:"priority"`
 	BankID   int             `json:"bankId"`
-	Bank     *bank.Bank      `json:"bank,omitempty"`
+	Bank     *Bank           `json:"bank,omitempty"`
 }
 
 type UpdateAccount struct {
@@ -212,14 +249,15 @@ func (u UpdateAccount) ParseForUpdate() map[string]any {
 }
 ```
 
-- A nullable column is a pointer field (`*int`); a loaded relation is a pointer (`*bank.Bank`).
+- A nullable column is a pointer field (`*int`); a loaded relation is a pointer (`*Bank`, same `models` package).
 - The relation foreign key follows GORM's convention (`BankID` for relation `Bank`), so no
   `gorm` tag is needed. If a tag is needed, settings are separated by **semicolons**:
   `gorm:"foreignKey:ItemID;references:ID"`.
 
 ### Repository Pattern (target)
 
-Each domain declares one generic repository: `database.NewRepository[Model, UpdateModel](table)`.
+Each entity declares one generic repository in `internal/models` (`<entity>.repository.go`):
+`database.NewRepository[Model, UpdateModel](table)`.
 It holds only the table name — nothing runtime-dependent is captured at package
 initialization (a package-level `var` runs before `main`, so a stored database handle would be nil).
 
@@ -255,7 +293,8 @@ a short error-message string. 5xx details are logged, never sent to the client.
 
 ### Authentication
 
-- `POST /auth/signin` — returns `{ token }` (no signup endpoint yet).
+- `POST /auth/signin` — returns `{ token }` (no signup endpoint yet). The URL keeps the `/auth` prefix
+  (frozen API contract); the code is the `logins` domain package.
 - The token is a JWT, verified by the `HasAccess` middleware, which stores the user in the
   request context under a typed key. Handlers read it with a helper, never from a global.
 - Protected routes are wrapped with the auth middleware; the token is sent as
@@ -288,6 +327,9 @@ a short error-message string. 5xx details are logged, never sent to the client.
 11. **Formatting** is `golangci-lint fmt` (gofumpt + goimports with the module path as the local
     prefix). The editor and the linter must agree.
 12. **File names in code blocks** — every filename in a chat answer goes in a code block.
+13. **Entities and repositories live in `internal/models`**, never in a domain package, and
+    `models` imports no domain. A new import must keep `go list -deps ./...` free of cycles (see
+    Import Direction).
 
 ### Conventions Already Decided
 

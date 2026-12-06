@@ -1,4 +1,4 @@
-package auth
+package logins
 
 type SigninDto struct {
 	Username string `json:"username" validate:"required,min=3"`

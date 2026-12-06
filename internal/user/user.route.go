@@ -7,7 +7,7 @@ import (
 )
 
 func GenerateRoutes(mux *http.ServeMux) *http.ServeMux {
-	mux.HandleFunc("GET /user", middlewares.Config(ReadAllUserHandler))
+	mux.HandleFunc("GET /user", middlewares.Config(ReadAllUserHandler, true))
 
 	return mux
 }

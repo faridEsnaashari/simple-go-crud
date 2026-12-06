@@ -21,13 +21,13 @@ func CreateUserToken(name string, id int) (string, error) {
 
 	t := jwt.NewWithClaims(jwt.SigningMethodHS256, claims)
 
-	token, err := t.SignedString([]byte(GetAuthConfigs().JwtSecret))
+	token, err := t.SignedString([]byte(GetConfigs().JwtSecret))
 
 	return token, err
 }
 
 func VerifyUserToken(token string) (UserPayload, error) {
-	secret := []byte(GetAuthConfigs().JwtSecret)
+	secret := []byte(GetConfigs().JwtSecret)
 
 	var userPayload UserPayload
 
