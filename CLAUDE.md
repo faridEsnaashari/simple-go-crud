@@ -222,8 +222,9 @@ internal/
     ├── dto/           ValidateDto, BodyParser, PathParser
     ├── errors/        HandledError and its constructors
     ├── logs/          logx wrapper over slog
-    └── middlewares/   Module, NewModule, Config. Chain (unexported): withAuthenticate ->
-                       withSafeCall -> withHandleError -> withResponser -> withLogger
+    └── middlewares/   middleware.module.go (AuthInjects, Module, NewModule), config.go (Config).
+                       Chain (unexported): withAuthenticate -> withSafeCall -> withHandleError
+                       -> withResponser -> withLogger
 ```
 
 Planned domains use the same layout: `bank` (BankProvider enum), `unit`, `account`
