@@ -30,18 +30,15 @@ when it is fixed.
 
 - **Response envelope.** The middleware returns `{ status: "success" | "failed", message,
   httpStatus, data }`. The frozen contract is `{ success, message: "OPERATION_DONE", data }`.
-- **`internal/httpx/logs` is not in git.** `.gitignore` line 2 (`logs`) matches the folder, so a
-  fresh clone does not build. Fix: change the line to `/logs` and `git add internal/httpx/logs`.
-- **JWT secret.** `JWT_SECRET` is not set in `.env`, so tokens are signed with the hardcoded
-  fallback `123456`. The secret is also re-read from the environment on every request.
+- **Route registration is in `main.go`**, not behind an exported constructor. The E2E plan needs
+  `main` and the tests to build the HTTP handler through the same function.
 - **Passwords are compared in plaintext** (inherited from the NestJS backend).
 - **No tests yet**, no `pre-push` hook, no graceful shutdown, no `APP_ENV` switch (the code reads
   `MYSQL_*` only).
 - **`GET /user`** exists in code (lists `id` and `name` of all users) but is not in the API
   Reference table; `GET /user/related-user` is in the table but not implemented.
 - **Small leftovers:** `internal/user/user.handlers.go` declares an unused `type Handler struct{}`;
-  `SinginHandler` is a typo for `SigninHandler`; `auth.routes.go` does not follow the
-  `<domain>.route.go` file name; `middlewares/config.go` imports `authtype` with a redundant alias.
+  `internal/database/connector.go` contains code comments, which the no-comments rule forbids.
 
 ---
 
@@ -65,6 +62,11 @@ when it is fixed.
 
 ## Working Rules
 
+- **Update `CLAUDE.md` on every change, in the same turn.** Whenever anything changes — a
+  business rule, an API route, a schema, or a code-design decision (package layout, a module, an
+  injection, a renamed package or function, a moved type, a new convention) — update the matching
+  section of this file before reporting the work as finished. This applies when the user makes
+  the change themselves and asks for a review, too. See "Maintaining This File".
 - **Do not change any file except `CLAUDE.md`.** The user writes all the code themselves to
   learn. Instead of editing, print the code in the chat, explain it, and review code the user
   writes.
@@ -159,7 +161,8 @@ go/4/                          this repo
 - **Money:** `shopspring/decimal` mapped to `DECIMAL(20,8)` (target) — never `float64`
 - **Migrations:** goose, pinned in `go.mod` as a Go tool (`go tool goose`)
 - **Logging:** `log/slog` JSON through the project's `logx` wrapper (event-named records)
-- **Config:** environment variables, `.env` loaded by `godotenv` at startup
+- **Config:** environment variables, `.env` loaded by `godotenv` at startup, read once by the
+  `common` module and injected (see Configuration)
 - **Lint/format:** golangci-lint v2 (`gofumpt` + `goimports`), see Tooling
 - **Testing:** standard `testing` package, table-driven tests
 
@@ -188,9 +191,10 @@ internal/
 │   ├── user.model.go           User, UpdateUser (ParseForUpdate), enums
 │   └── user.repository.go      var UserRepository = database.NewRepository[User, UpdateUser]("users")
 └── <domain>/               one package per domain (package <domain>)
-    ├── <domain>.route.go       Module, NewModule, GenerateRoutes(configModule, mux)
+    ├── <domain>.module.go      Module struct and NewModule
+    ├── <domain>.route.go       GenerateRoutes(configModule, mux)
     ├── <domain>.dto.go         request and response DTOs with validate tags
-    ├── <domain>.config.go      configuration the domain reads from the environment
+    ├── <domain>.config.go      Configs struct and GetConfigs(): the domain's own environment values
     ├── <domain>.logic.go       business functions with no database or HTTP access (unit-tested)
     ├── <domain>.service.go     orchestration: call repositories and logic functions
     ├── <domain>.handlers.go    HTTP handlers: parse input, call the service, return the result
@@ -199,8 +203,9 @@ internal/
 
 A domain only has the files it needs. Domains that exist today:
 
-- `auth` — sign-in and JWT: config, dto, logic, service, handlers, routes, plus `auth/authtype`.
-- `user` — service, handlers, route.
+- `auth` — sign-in and JWT: module, config, dto, logic, service, handlers, routes, plus
+  `auth/authtype`.
+- `user` — module, service, handlers, route.
 
 Entities and repositories that exist today: `User`.
 
@@ -208,9 +213,11 @@ Shared infrastructure, with no domain code:
 
 ```
 internal/
-├── bootstrap/     logger, .env, database and GORM startup
-├── common/        main configuration (port, time zone, logging), time helpers
-├── database/      connector, GORM setup, generic repository, error translation, migrations/
+├── bootstrap/     logger, .env, database and GORM startup, then module wiring (Modules)
+├── common/        the configuration module: its own Configs plus every module's Configs
+│                  (see Configuration)
+├── database/      the database module (Module, NewModule), Configs and GetConfigs (MYSQL_*),
+│                  connector, GORM setup, generic repository, error translation, migrations/
 └── httpx/
     ├── dto/           ValidateDto, BodyParser, PathParser
     ├── errors/        HandledError and its constructors
@@ -230,7 +237,8 @@ upload handler). Their entities and repositories (`Bank`, `Unit`, `Account`, `Pa
 
 ### Modules and Injection
 
-This replaces NestJS modules and its dependency injection. `main.go` plays the role of `AppModule`.
+This replaces NestJS modules and its dependency injection. `bootstrap.BootStrap()` plays the role
+of `AppModule`: it builds every module and wires them together.
 
 **A domain is a `Module`.** Each domain package declares `type Module struct` and
 `func NewModule(...) *Module`. Everything the domain does is a **method on `*Module`**, named
@@ -246,42 +254,89 @@ with a layer suffix:
 They are methods so that another package can receive the module and call them through an
 interface. A standalone function cannot be injected that way.
 
-**A consumer declares what it needs.** A package that needs another module declares a small
-interface named `Injects` in its own package, listing only the methods it calls, and stores it in
-its `Module`:
+**A consumer declares what it needs, one interface per provider.** A package that needs
+another module declares a small interface in its own package, named after the module that
+provides it (`<Provider>Injects`), listing only the methods it calls, and stores it in its
+`Module` in a field of the same name:
 
 ```go
-type Injects interface {
+type AuthInjects interface {
 	GetBearerTokenLogic(authorization string) string
 	VerifyUserTokenLogic(token string) (authtype.UserPayload, error)
 }
 
 type Module struct {
-	injects Injects
+	authInjects AuthInjects
 }
 
-func NewModule(injects Injects) *Module {
-	return &Module{injects: injects}
+func NewModule(authInjects AuthInjects) *Module {
+	return &Module{authInjects: authInjects}
 }
 ```
 
 The consumer never imports the provider. Any type with those methods satisfies the interface.
-When a consumer needs methods from **two different modules**, it declares one interface per
-provider (one field each); a single interface cannot be satisfied by two modules.
 
-**`main` wires everything**, in dependency order:
+**Never merge two providers into one interface.** A Go value satisfies an interface only if it
+has *every* method in it, and `NewModule` receives one value per parameter. An interface that
+mixed `auth` methods with `user` methods could be satisfied by neither `*auth.Module` nor
+`*user.Module`. So a consumer that needs a second module adds a second interface, a second
+field and a second `NewModule` parameter:
 
 ```go
-authModule := auth.NewModule()
-userModule := user.NewModule()
-configModule := middlewares.NewModule(authModule)
+type UserInjects interface {
+	GetUserWithPermissionsService(ctx context.Context, id int) (models.User, error)
+}
 
-mux = userModule.GenerateRoutes(configModule, mux)
-mux = authModule.GenerateRoutes(configModule, mux)
+type Module struct {
+	authInjects AuthInjects
+	userInjects UserInjects
+}
+
+func NewModule(authInjects AuthInjects, userInjects UserInjects) *Module
 ```
 
-Only `main` imports every domain. The middleware module is passed to `GenerateRoutes` as an
-argument, so no module has to store it.
+and `bootstrap` passes both: `middlewares.NewModule(authModule, userModule)`. Each call site
+names its provider (`module.authInjects.VerifyUserTokenLogic(...)`), so it is always clear which
+module a call goes to.
+
+**`bootstrap` wires everything.** `BootStrap()` starts the logger, loads `.env`, builds the
+`common` module (all configuration), builds the `database` module (which opens the connection
+and GORM), then builds the other modules in dependency order and returns them in one struct:
+
+```go
+type Modules struct {
+	CommonModule     *common.Module
+	DatabaseModule   *database.Module
+	UserModule       *user.Module
+	AuthModule       *auth.Module
+	MiddlewareModule *middlewares.Module
+}
+
+commonModule, commonErr := common.NewModule()
+databaseModule, dbErr := database.NewModule(ctx, commonModule)
+
+authModule := auth.NewModule(commonModule)
+userModule := user.NewModule()
+middlewareModule := middlewares.NewModule(authModule)
+```
+
+`main` then only registers routes and starts the server:
+
+```go
+modules := bootstrap.BootStrap()
+
+mux = modules.UserModule.GenerateRoutes(modules.MiddlewareModule, mux)
+mux = modules.AuthModule.GenerateRoutes(modules.MiddlewareModule, mux)
+
+config := modules.CommonModule.MainConfigs
+```
+
+`bootstrap` and `common` are the only packages that import the domains (`common` only to call
+`GetConfigs`), and only `main` (and later the commands under `cmd/` and the E2E tests) imports
+`bootstrap`. A new domain is added in three
+places: its `NewModule` call and its `Modules` field in `bootstrap`, and its `GenerateRoutes`
+call in `main`. The middleware module is passed to `GenerateRoutes` as an argument, so no
+module has to store it.
 
 **The middleware chain.** `middlewares.Config(configModule, handler, needAuth)` wraps a handler
 `func(r *http.Request, user models.User) (T, errorx.HandledError)`. `Config` is a generic
@@ -295,12 +350,73 @@ not satisfy an interface asking for the other. Put such a type in `models` (enti
 owning domain's `<domain>type` leaf subpackage. A `<domain>type` package imports no project
 package.
 
-**Two modules that need each other.** A constructor cannot take both directions. `main` builds
-both, then hands the second to the first through a setter (`moduleA.Inject(moduleB)`). A
+**Two modules that need each other.** A constructor cannot take both directions. `BootStrap`
+builds both, then hands the second to the first through a setter (`moduleA.Inject(moduleB)`). A
 forgotten setter call compiles and fails at runtime with a nil pointer, so prefer passing the
 dependency as an argument (as `GenerateRoutes` does) or moving the shared piece into a leaf
-package. If the provider's type must stay private to its package, `main` may wrap the provider
+package. If the provider's type must stay private to its package, `bootstrap` may wrap the provider
 in a small adapter that returns the consumer's own type.
+
+### Configuration
+
+Every environment value is read **once, at startup**, and then injected. Nothing reads
+`os.Getenv` during a request.
+
+- **Each module owns its configuration.** A module that needs environment values declares a
+  `Configs` struct and a `GetConfigs()` function in its own package (`auth.GetConfigs()` reads
+  `JWT_SECRET`; `database.GetConfigs()` reads `MYSQL_*`). `common.GetConfigs()` returns the
+  application's own `common.Configs` (`APP_PORT`, `HAS_LOG`, `TIMEZONE`).
+- **Required values fail startup; secrets never have a default.** A `GetConfigs` that reads a
+  required value returns `(Configs, error)` and returns the error when the value is missing
+  (`JWT_SECRET`, every `MYSQL_*`). Only non-secret settings may default (`APP_PORT` `8000`,
+  `HAS_LOG` `true`, `TIMEZONE` `Asia/Tehran`).
+- **Only `common.NewModule()` calls the `GetConfigs` functions.** It stores every result on
+  `common.Module` (`MainConfigs`, `AuthConfigs`, `DatabaseConfigs`) and returns an error if any
+  loader fails; `BootStrap` then logs `MAIN_CONFIG_ERROR` and exits. Adding configuration for a
+  new module means a `GetConfigs` in that module, a field on `common.Module`, and one call in
+  `common.NewModule`.
+- **The whole `common` module is injected, not single values.** `bootstrap` passes
+  `commonModule` itself to every module that needs configuration:
+  `database.NewModule(ctx, commonModule)`, `auth.NewModule(commonModule)`. A module never
+  receives a loose list of config values.
+- **The consumer declares what it reads as a `CommonInjects` interface**, because it cannot import
+  `common` (see Import consequence). `*common.Module` satisfies it through getter methods:
+
+  ```go
+  type CommonInjects interface {
+  	GetDatabaseConfigs() Configs
+  	GetTimeZone() string
+  	GetHasLog() bool
+  }
+  ```
+
+  The module stores it (`module.commonInjects`) and reads through it:
+  `module.commonInjects.GetAuthConfigs().JwtSecret`. `auth.CommonInjects` has
+  `GetAuthConfigs() Configs`. The name follows the one-interface-per-provider rule (see Modules
+  and Injection): the provider here is `common`.
+- **Getter rules on `common.Module`.** A module's own configs are returned as its own struct
+  (`GetAuthConfigs() auth.Configs`, `GetDatabaseConfigs() database.Configs`). A value from the
+  main configs is returned by a getter of a plain type (`GetTimeZone() string`,
+  `GetHasLog() bool`), because no other package can name `common.Configs`. A new value needed by
+  a module means a getter on `common.Module` and a line in that module's `CommonInjects`.
+- **Import consequence.** `common` imports every package whose `GetConfigs` it calls (`auth`,
+  `database`), so **none of those packages, nor anything they import, may import `common`** —
+  that would be an import cycle (`database` → `common` → `database`). For the same reason
+  `common` must not hold shared helpers that domains call (time helpers, for example); those go
+  in their own leaf package.
+
+### The Database Module
+
+`database.NewModule(ctx, commonInjects)` is the only way the connection is opened; `bootstrap`
+passes the `common` module as `commonInjects`. It stores it on `database.Module`, then runs two unexported
+methods: `open` (builds the MySQL DSN, pings, sets the pool limits) and `newGorm` (creates the
+GORM handle, with SQL logging at `Info` when `GetHasLog()` is true and `Error` otherwise). It returns an error
+instead of exiting; `BootStrap` logs `MAIN_DATABASE_ERROR` and exits.
+
+The GORM handle itself is still a **package-level variable** (`repo`) that `newGorm` sets, read
+through `database.GetRepo[T](tx)`. Repositories are package-level values in `models`, created
+before `main` runs, so they cannot hold a module; they reach the handle through that variable.
+The database module is therefore not passed to the domains.
 
 ### Import Direction
 
@@ -308,12 +424,20 @@ in a small adapter that returns the consumer's own type.
   It never imports a domain package or `httpx`. This keeps it a leaf, so entities may
   reference each other in both directions.
 - **`<domain>type`** packages import no project package at all.
+- **`bootstrap`** is the composition root. No domain, `models`, `httpx` or `database` package
+  ever imports `bootstrap`.
+- **`common`** imports the packages whose `GetConfigs` it calls (`auth`, `database`). Besides
+  `bootstrap`, it is the only package allowed to import a domain, and only for `GetConfigs`.
+  **Nothing except `bootstrap` imports `common`**; a package that needs configuration declares
+  a `CommonInjects` interface and receives the `common` module through its `NewModule` (see
+  Configuration).
+- **`database`** imports only `httpx/logs`. It never imports `common`, a domain or `models`.
 - **Domain packages** import `models`, `httpx/*`, `database` and `<domain>type` leaves. A domain
   **never imports another domain**; it receives what it needs through injection (see Modules
   and Injection).
 - **`httpx/middlewares`** imports `models` and `<domain>type` leaves, never a domain package.
   Domain routes import the middlewares, so a middleware that imported a domain would create a
-  cycle. It receives `auth`'s token functions through `middlewares.Injects`.
+  cycle. It receives `auth`'s token functions through `middlewares.AuthInjects`.
 - **Import names:** packages are imported without an alias when the package name equals the
   folder name (`"a.com/test/internal/auth/authtype"`, not `authtype "..."`). Do not name a
   variable after an imported package (`auth`, `models`, `user`): it shadows the import.
@@ -414,11 +538,14 @@ a short error-message string. 5xx details are logged, never sent to the client.
 - The token is a JWT signed with HS256. Its claims are `authtype.UserPayload` (`ID`, `Name`,
   plus the registered claims). There is no expiry, matching the NestJS backend.
 - `auth.Module` owns the token functions: `CreateUserTokenLogic`, `VerifyUserTokenLogic`,
-  `GetBearerTokenLogic`. The middlewares receive the last two through `middlewares.Injects`.
+  `GetBearerTokenLogic`. The middlewares receive the last two through `middlewares.AuthInjects`.
 - A protected route is registered with `needAuth = true`. `withAuthenticate` reads
   `Authorization: Bearer <token>`, verifies it, loads the user by ID from `models.UserRepository`
   on every request, and passes it to the handler as its second parameter
-  (`user models.User`). Handlers never read the user from a global or from the context. Any
+  (`user models.User`). A handler that does not use
+  the user names the parameter `_` (`_ models.User`): on a public route the value is an empty
+  `models.User{}`, and `_` makes reading it a compile error. Handlers never read the user from a
+  global or from the context. Any
   failure is a 401 `invalid token`.
 
 ### Coding Rules (strictly enforced)
@@ -453,8 +580,8 @@ a short error-message string. 5xx details are logged, never sent to the client.
 13. **Entities and repositories live in `internal/models`**, never in a domain package, and
     `models` imports no domain. A new import must keep `go list -deps ./...` free of cycles (see
     Import Direction).
-14. **A domain never imports another domain.** It declares an `Injects` interface for what it
-    needs and receives the module from `main`. A type named in an injected interface lives in
+14. **A domain never imports another domain.** It declares one `<Provider>Injects` interface per module it
+    needs and receives the module from `bootstrap`. A type named in an injected interface lives in
     `models` or a `<domain>type` leaf (see Modules and Injection).
 
 ### Conventions Already Decided
@@ -833,8 +960,8 @@ GOOSE_DRIVER=mysql
 GOOSE_DBSTRING=...
 GOOSE_MIGRATION_DIR=internal/database/migrations
 
-# SECRET — the code reads JWT_SECRET today and falls back to "123456" when it is unset.
-# Target: JWT_SECRET_KEY (the NestJS name), required, no fallback.
+# SECRET — required; startup fails with MAIN_CONFIG_ERROR when it is unset.
+# Target name: JWT_SECRET_KEY (the NestJS name).
 JWT_SECRET=...
 
 # E2E TEST (target) — must be a real STAGE user (plaintext password), and the owner must
@@ -857,7 +984,8 @@ E2E_TEST_OTHER_USER_PASSWORD=...
   Don't add a plain number field for an amount.
 - Amounts in the DB are stored as raw numbers (no currency formatting) and transmitted raw.
 - Dates are `DATETIME` in `Asia/Tehran`, formatted as `YYYY-MM-DD HH:mm:ss` on the wire.
-- Persian (Jalali) calendar input is supported through the time helpers in `internal/common`.
+- Persian (Jalali) calendar input is supported through time helpers (target; they need their own
+  leaf package, not `internal/common` — see Configuration).
 - `ballance` (note the spelling) is the field name used throughout — do not correct it.
 - Error messages are hyphenated strings, for example `unit-not-found`, `insufficient-balance`.
 - Payment/income categories are served by `GET /payment/categories` and `GET /income/categories`

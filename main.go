@@ -6,26 +6,18 @@ import (
 	"os"
 	"time"
 
-	"a.com/test/internal/auth"
 	"a.com/test/internal/bootstrap"
-	"a.com/test/internal/common"
 	logx "a.com/test/internal/httpx/logs"
-	"a.com/test/internal/httpx/middlewares"
-	"a.com/test/internal/user"
 )
 
 func main() {
-	bootstrap.BootStrap()
-
-	authModule := auth.NewModule()
-	userModule := user.NewModule()
-	configModule := middlewares.NewModule(authModule)
+	modules := bootstrap.BootStrap()
 
 	mux := http.NewServeMux()
-	mux = userModule.GenerateRoutes(configModule, mux)
-	mux = authModule.GenerateRoutes(configModule, mux)
+	mux = modules.UserModule.GenerateRoutes(modules.MiddlewareModule, mux)
+	mux = modules.AuthModule.GenerateRoutes(modules.MiddlewareModule, mux)
 
-	config := common.GetMainConfigs()
+	config := modules.CommonModule.MainConfigs
 	logx.InfoString("MAIN", fmt.Sprintf("running on port: %s", config.AppPort))
 	server := http.Server{
 		Addr:              config.AppPort,

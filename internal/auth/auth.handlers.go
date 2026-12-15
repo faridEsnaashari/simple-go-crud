@@ -8,7 +8,7 @@ import (
 	"a.com/test/internal/models"
 )
 
-func (module *Module) SinginHandler(req *http.Request, user models.User) (SigninResponseDto, errorx.HandledError) {
+func (module *Module) SigninHandler(req *http.Request, _ models.User) (SigninResponseDto, errorx.HandledError) {
 	var dto SigninDto
 
 	data, err, serverErr := dtox.ValidateDto(req.Body, dto, dtox.BodyParser)

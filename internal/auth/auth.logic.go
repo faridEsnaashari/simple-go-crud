@@ -17,13 +17,13 @@ func (module *Module) CreateUserTokenLogic(name string, id int) (string, error) 
 
 	t := jwt.NewWithClaims(jwt.SigningMethodHS256, claims)
 
-	token, err := t.SignedString([]byte(GetConfigs().JwtSecret))
+	token, err := t.SignedString([]byte(module.commonInjects.GetAuthConfigs().JwtSecret))
 
 	return token, err
 }
 
 func (module *Module) VerifyUserTokenLogic(token string) (authtype.UserPayload, error) {
-	secret := []byte(GetConfigs().JwtSecret)
+	secret := []byte(module.commonInjects.GetAuthConfigs().JwtSecret)
 
 	var userPayload authtype.UserPayload
 

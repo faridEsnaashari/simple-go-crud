@@ -20,13 +20,13 @@ func withAuthenticate[T any](
 
 		header := r.Header.Get("Authorization")
 
-		bearer := module.injects.GetBearerTokenLogic(header)
+		bearer := module.authInjects.GetBearerTokenLogic(header)
 
 		if len(bearer) < 1 {
 			return res, errorx.AuthError(fmt.Errorf("invalid token"))
 		}
 
-		userPayload, err := module.injects.VerifyUserTokenLogic(bearer)
+		userPayload, err := module.authInjects.VerifyUserTokenLogic(bearer)
 		if err != nil {
 			return res, errorx.AuthError(fmt.Errorf("invalid token"))
 		}

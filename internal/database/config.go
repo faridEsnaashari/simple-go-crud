@@ -6,7 +6,7 @@ import (
 	"strconv"
 )
 
-type DatabaseConfig struct {
+type Configs struct {
 	MysqlHost     string `json:"mysqlHost"`
 	MysqlPort     int    `json:"mysqlPort"`
 	MysqlPassword string `json:"mysqlPassword"`
@@ -14,7 +14,7 @@ type DatabaseConfig struct {
 	MysqlDatabase string `json:"mysqlDatabase"`
 }
 
-func GetDatabaseConfigs() (DatabaseConfig, error) {
+func GetConfigs() (Configs, error) {
 	mysqlPort, err := strconv.Atoi(os.Getenv("MYSQL_PORT"))
 	mysqlHost := os.Getenv("MYSQL_HOST")
 	mysqlPasswor := os.Getenv("MYSQL_PASSWORD")
@@ -27,11 +27,11 @@ func GetDatabaseConfigs() (DatabaseConfig, error) {
 		mysqlPasswor == "" ||
 		mysqlUsername == "" ||
 		mysqlDatabase == "" {
-		return DatabaseConfig{},
+		return Configs{},
 			fmt.Errorf("wrong database confic")
 	}
 
-	return DatabaseConfig{
+	return Configs{
 		MysqlHost:     mysqlHost,
 		MysqlPort:     mysqlPort,
 		MysqlPassword: mysqlPasswor,

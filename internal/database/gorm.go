@@ -4,8 +4,6 @@ import (
 	"database/sql"
 	"fmt"
 
-	"a.com/test/internal/common"
-
 	"gorm.io/driver/mysql"
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"
@@ -13,10 +11,10 @@ import (
 
 var repo *gorm.DB
 
-func NewGorm(sqlDB *sql.DB) (*gorm.DB, error) {
+func (module *Module) newGorm(sqlDB *sql.DB) error {
 	log := logger.Default.LogMode(logger.Error)
 
-	if common.GetMainConfigs().HasLog {
+	if module.commonInjects.GetHasLog() {
 		log = logger.Default.LogMode(logger.Info)
 	}
 
@@ -26,12 +24,12 @@ func NewGorm(sqlDB *sql.DB) (*gorm.DB, error) {
 		SkipDefaultTransaction: true,
 	})
 	if err != nil {
-		return nil, fmt.Errorf("open gorm: %w", err)
+		return fmt.Errorf("open gorm: %w", err)
 	}
 
 	repo = initDb
 
-	return repo, nil
+	return nil
 }
 
 func GetTradtionalRepo(tx *gorm.DB) *gorm.DB {

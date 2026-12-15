@@ -10,17 +10,13 @@ import (
 
 	"github.com/go-sql-driver/mysql"
 
-	"a.com/test/internal/common"
 	logx "a.com/test/internal/httpx/logs"
 )
 
-func Open(ctx context.Context) (*sql.DB, error) {
-	c, cnfError := GetDatabaseConfigs()
-	if cnfError != nil {
-		return nil, cnfError
-	}
+func (module *Module) open(ctx context.Context) (*sql.DB, error) {
+	c := module.commonInjects.GetDatabaseConfigs()
 
-	timeZone, timeZoneErr := time.LoadLocation(common.GetMainConfigs().TimeZone)
+	timeZone, timeZoneErr := time.LoadLocation(module.commonInjects.GetTimeZone())
 	if timeZoneErr != nil {
 		return nil, timeZoneErr
 	}

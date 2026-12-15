@@ -7,8 +7,6 @@ import (
 	"a.com/test/internal/models"
 )
 
-type Handler struct{}
-
-func (module *Module) ReadAllUserHandler(req *http.Request, user models.User) ([]models.User, errorx.HandledError) {
+func (module *Module) ReadAllUserHandler(req *http.Request, _ models.User) ([]models.User, errorx.HandledError) {
 	return module.ReadAllUserService(req.Context())
 }
