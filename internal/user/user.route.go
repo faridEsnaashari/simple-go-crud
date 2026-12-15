@@ -6,8 +6,14 @@ import (
 	"a.com/test/internal/httpx/middlewares"
 )
 
-func GenerateRoutes(mux *http.ServeMux) *http.ServeMux {
-	mux.HandleFunc("GET /user", middlewares.Config(ReadAllUserHandler, true))
+type Module struct{}
+
+func (module *Module) GenerateRoutes(configModule *middlewares.Module, mux *http.ServeMux) *http.ServeMux {
+	mux.HandleFunc("GET /user", middlewares.Config(configModule, module.ReadAllUserHandler, true))
 
 	return mux
+}
+
+func NewModule() *Module {
+	return &Module{}
 }

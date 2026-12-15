@@ -1,15 +1,14 @@
-package logins
+package auth
 
 import (
 	"context"
 	"fmt"
 
-	"a.com/test/internal/auth"
 	errorx "a.com/test/internal/httpx/errors"
 	"a.com/test/internal/models"
 )
 
-func SigninService(ctx context.Context, dto SigninDto) (SigninResponseDto, errorx.HandledError) {
+func (module *Module) SigninService(ctx context.Context, dto SigninDto) (SigninResponseDto, errorx.HandledError) {
 	query := models.UserRepository.
 		Query(nil).
 		Where("name = ?", dto.Username).
@@ -20,10 +19,10 @@ func SigninService(ctx context.Context, dto SigninDto) (SigninResponseDto, error
 		return SigninResponseDto{}, errorx.AuthError(fmt.Errorf("wrong username or password"))
 	}
 
-	jwt, err := auth.CreateUserToken(r.Name, r.ID)
+	token, err := module.CreateUserTokenLogic(r.Name, r.ID)
 	if err != nil {
 		return SigninResponseDto{}, errorx.InternalError(err)
 	}
 
-	return SigninResponseDto{Token: jwt}, errorx.HandledError{}
+	return SigninResponseDto{Token: token}, errorx.HandledError{}
 }

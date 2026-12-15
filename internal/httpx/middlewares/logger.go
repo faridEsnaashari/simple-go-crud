@@ -27,7 +27,7 @@ func (r *Request) Logger(status int, duration int64) {
 	)
 }
 
-func WithLogger(
+func withLogger(
 	f func(w http.ResponseWriter, r *http.Request) Response,
 ) func(w http.ResponseWriter, r *http.Request) {
 	return func(w http.ResponseWriter, r *http.Request) {

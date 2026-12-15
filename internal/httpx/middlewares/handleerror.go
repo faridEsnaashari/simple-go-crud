@@ -8,7 +8,7 @@ import (
 	logx "a.com/test/internal/httpx/logs"
 )
 
-func WithHandleError[T any](
+func withHandleError[T any](
 	f func(r *http.Request) (T, errorx.HandledError),
 ) func(w http.ResponseWriter, r *http.Request) Response {
 	return func(w http.ResponseWriter, r *http.Request) Response {

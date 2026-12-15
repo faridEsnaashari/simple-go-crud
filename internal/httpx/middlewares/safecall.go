@@ -8,7 +8,7 @@ import (
 	logx "a.com/test/internal/httpx/logs"
 )
 
-func WithSafeCall[T any](
+func withSafeCall[T any](
 	f func(r *http.Request) (res T, herr errorx.HandledError),
 ) func(r *http.Request) (res T, herr errorx.HandledError) {
 	return func(r *http.Request) (res T, herr errorx.HandledError) {

@@ -5,16 +5,12 @@ import (
 	"strings"
 
 	"github.com/golang-jwt/jwt/v5"
+
+	"a.com/test/internal/auth/authtype"
 )
 
-type UserPayload struct {
-	jwt.RegisteredClaims
-	ID   int
-	Name string
-}
-
-func CreateUserToken(name string, id int) (string, error) {
-	claims := UserPayload{
+func (module *Module) CreateUserTokenLogic(name string, id int) (string, error) {
+	claims := authtype.UserPayload{
 		ID:   id,
 		Name: name,
 	}
@@ -26,10 +22,10 @@ func CreateUserToken(name string, id int) (string, error) {
 	return token, err
 }
 
-func VerifyUserToken(token string) (UserPayload, error) {
+func (module *Module) VerifyUserTokenLogic(token string) (authtype.UserPayload, error) {
 	secret := []byte(GetConfigs().JwtSecret)
 
-	var userPayload UserPayload
+	var userPayload authtype.UserPayload
 
 	r, err := jwt.ParseWithClaims(
 		token,
@@ -38,17 +34,17 @@ func VerifyUserToken(token string) (UserPayload, error) {
 		jwt.WithValidMethods([]string{jwt.SigningMethodHS256.Alg()}),
 	)
 	if err != nil {
-		return UserPayload{}, err
+		return authtype.UserPayload{}, err
 	}
 
 	if !r.Valid || userPayload.Name == "" || userPayload.ID == 0 {
-		return UserPayload{}, fmt.Errorf("invalid token")
+		return authtype.UserPayload{}, fmt.Errorf("invalid token")
 	}
 
 	return userPayload, nil
 }
 
-func GetBearerToken(authorization string) string {
+func (module *Module) GetBearerTokenLogic(authorization string) string {
 	bearer, token, f := strings.Cut(authorization, " ")
 
 	if !f || bearer != "Bearer" || len(token) < 1 {

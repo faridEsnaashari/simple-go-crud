@@ -7,7 +7,7 @@ import (
 	"a.com/test/internal/models"
 )
 
-func ReadAllUserService(ctx context.Context) ([]models.User, errorx.HandledError) {
+func (module *Module) ReadAllUserService(ctx context.Context) ([]models.User, errorx.HandledError) {
 	query := models.UserRepository.Query(nil).Select("id").Select("name").Order("id")
 	r, e := models.UserRepository.FindAll(ctx, query)
 

@@ -14,10 +14,34 @@ debts automatically. The name "خرج" means "expense" in Persian.
   frozen**: same routes, same `{ success, message, data }` envelope, same paginated shape, same
   error message strings — so existing API clients and their tests keep working unchanged.
 - This repository is backend only.
-- The repo started as a copy of the learning todo project (`projects/go/3`). The `list` and
-  `item` packages and the module path `a.com/test` are **placeholders** to be removed/renamed.
+- The repo started as a copy of the learning todo project (`projects/go/3`). The module path
+  `a.com/test` is a **placeholder** to be renamed.
+- Implemented so far: `POST /auth/signin` and `GET /user`, plus the shared infrastructure
+  (database, generic repository, middleware chain, modules and injection).
 - Sections marked **(target)** describe what is being built, not what exists yet. Update the
   marker when the code lands.
+
+---
+
+## Known Gaps (code vs. this file)
+
+Places where the code is unfinished or differs from what this file describes. Remove an entry
+when it is fixed.
+
+- **Response envelope.** The middleware returns `{ status: "success" | "failed", message,
+  httpStatus, data }`. The frozen contract is `{ success, message: "OPERATION_DONE", data }`.
+- **`internal/httpx/logs` is not in git.** `.gitignore` line 2 (`logs`) matches the folder, so a
+  fresh clone does not build. Fix: change the line to `/logs` and `git add internal/httpx/logs`.
+- **JWT secret.** `JWT_SECRET` is not set in `.env`, so tokens are signed with the hardcoded
+  fallback `123456`. The secret is also re-read from the environment on every request.
+- **Passwords are compared in plaintext** (inherited from the NestJS backend).
+- **No tests yet**, no `pre-push` hook, no graceful shutdown, no `APP_ENV` switch (the code reads
+  `MYSQL_*` only).
+- **`GET /user`** exists in code (lists `id` and `name` of all users) but is not in the API
+  Reference table; `GET /user/related-user` is in the table but not implemented.
+- **Small leftovers:** `internal/user/user.handlers.go` declares an unused `type Handler struct{}`;
+  `SinginHandler` is a typo for `SigninHandler`; `auth.routes.go` does not follow the
+  `<domain>.route.go` file name; `middlewares/config.go` imports `authtype` with a redundant alias.
 
 ---
 
@@ -91,6 +115,18 @@ After any change to the project (code, schema, migrations, API routes, conventio
 update `CLAUDE.md` in the same change so it stays accurate. Treat this file as part of the
 deliverable — if what changed makes anything here wrong or incomplete, fix it.
 
+This file records **two kinds of knowledge, and both are kept current**:
+
+- **Business rules** — what the system does: allocation, debts, exchange, parsers, the API.
+- **Code design** — how the code is built: package layout, modules and injection, naming, the
+  middleware chain, repository and entity patterns, tooling.
+
+When the user makes a design decision (a new pattern, a renamed package, a moved type, a changed
+function signature), write it here in the same change, and remove what it replaces. Record the
+decision and its reason, not the history of how it was reached. When code and this file
+disagree and the code is the user's deliberate choice, the code wins and this file is corrected;
+when the code is unfinished, list it under "Known Gaps".
+
 ---
 
 ## Repository Structure
@@ -119,7 +155,7 @@ go/4/                          this repo
 - **ORM:** GORM, using the generics API (`gorm.G[T]`) behind a generic repository
 - **Database:** MySQL via `go-sql-driver/mysql`, pool configured in `internal/database/connector.go`
 - **Validation:** `go-playground/validator/v10` through a shared `ValidateDto` helper (singleton validator)
-- **Auth:** JWT (target: `golang-jwt/jwt/v5`), no framework
+- **Auth:** JWT with `golang-jwt/jwt/v5` (HS256), no framework
 - **Money:** `shopspring/decimal` mapped to `DECIMAL(20,8)` (target) — never `float64`
 - **Migrations:** goose, pinned in `go.mod` as a Go tool (`go tool goose`)
 - **Logging:** `log/slog` JSON through the project's `logx` wrapper (event-named records)
@@ -129,13 +165,16 @@ go/4/                          this repo
 
 ### Project Layout
 
-`internal/` holds two kinds of packages:
+`internal/` holds three kinds of packages:
 
 1. **Domain packages.** One folder per domain, and **one Go package per folder** (the package name
    equals the folder name). Everything the domain owns lives flat in that one package: DTOs,
    configuration, logic, service, handlers and routes. Files are named `<domain>.<layer>.go`.
 2. **`models`.** One shared package that holds **every entity and every repository**, whatever
    domain it belongs to. Files are named `<entity>.model.go` and `<entity>.repository.go`.
+3. **`<domain>type` leaf subpackages.** A small package under a domain folder that holds only the
+   types other packages must name (`internal/auth/authtype` holds `UserPayload`). Created only
+   when needed.
 
 Why `models` is separate: entities (and the repositories that load them) reference each other in
 both directions, for example payment and uncomplete payment. Go forbids import cycles and a package
@@ -148,18 +187,22 @@ internal/
 ├── models/                 every entity and repository, one package (package models)
 │   ├── user.model.go           User, UpdateUser (ParseForUpdate), enums
 │   └── user.repository.go      var UserRepository = database.NewRepository[User, UpdateUser]("users")
-├── <domain>/               one package per domain (package <domain>)
-│   ├── <domain>.dto.go         request and response DTOs with validate tags
-│   ├── <domain>.config.go      configuration the domain reads from the environment
-│   ├── <domain>.logic.go       pure business functions, no I/O (unit-tested)
-│   ├── <domain>.service.go     orchestration: call repositories and logic functions
-│   ├── <domain>.handlers.go    HTTP handlers: parse input, call the service, return the result
-│   └── <domain>.route.go       GenerateRoutes(mux): registers the domain's routes
-└── auth/                   JWT sign and verify, bearer-header parsing, JWT config (leaf package)
+└── <domain>/               one package per domain (package <domain>)
+    ├── <domain>.route.go       Module, NewModule, GenerateRoutes(configModule, mux)
+    ├── <domain>.dto.go         request and response DTOs with validate tags
+    ├── <domain>.config.go      configuration the domain reads from the environment
+    ├── <domain>.logic.go       business functions with no database or HTTP access (unit-tested)
+    ├── <domain>.service.go     orchestration: call repositories and logic functions
+    ├── <domain>.handlers.go    HTTP handlers: parse input, call the service, return the result
+    └── <domain>type/           leaf subpackage for types other packages must name (only when needed)
 ```
 
-A domain only has the files it needs. Domains that exist today: `logins` (dto, service, handlers,
-route; sign-in) and `user` (service, handlers, route). Entities and repositories that exist today: `User`.
+A domain only has the files it needs. Domains that exist today:
+
+- `auth` — sign-in and JWT: config, dto, logic, service, handlers, routes, plus `auth/authtype`.
+- `user` — service, handlers, route.
+
+Entities and repositories that exist today: `User`.
 
 Shared infrastructure, with no domain code:
 
@@ -168,13 +211,12 @@ internal/
 ├── bootstrap/     logger, .env, database and GORM startup
 ├── common/        main configuration (port, time zone, logging), time helpers
 ├── database/      connector, GORM setup, generic repository, error translation, migrations/
-├── auth/          JWT primitives (leaf package, see Import Direction)
 └── httpx/
     ├── dto/           ValidateDto, BodyParser, PathParser
     ├── errors/        HandledError and its constructors
     ├── logs/          logx wrapper over slog
-    └── middlewares/   Config chain: WithAuthenticate -> WithSafeCall -> WithHandleError ->
-                       WithResponser -> WithLogger
+    └── middlewares/   Module, NewModule, Config. Chain (unexported): withAuthenticate ->
+                       withSafeCall -> withHandleError -> withResponser -> withLogger
 ```
 
 Planned domains use the same layout: `bank` (BankProvider enum), `unit`, `account`
@@ -186,33 +228,104 @@ BuildDebtSummary), `transaction` (logic: MergeAndSortByDate, SlicePage, FetchLim
 upload handler). Their entities and repositories (`Bank`, `Unit`, `Account`, `Payment`, `Income`,
 `Exchange`, `AccountDebt`, `UncompletePayment`) go into `models`, not into the domain package.
 
+### Modules and Injection
+
+This replaces NestJS modules and its dependency injection. `main.go` plays the role of `AppModule`.
+
+**A domain is a `Module`.** Each domain package declares `type Module struct` and
+`func NewModule(...) *Module`. Everything the domain does is a **method on `*Module`**, named
+with a layer suffix:
+
+| Layer   | Method name      | Example                                     |
+| ------- | ---------------- | ------------------------------------------- |
+| logic   | `<Verb>Logic`    | `VerifyUserTokenLogic`, `CreateUserTokenLogic` |
+| service | `<Verb>Service`  | `SigninService`, `ReadAllUserService`       |
+| handler | `<Verb>Handler`  | `ReadAllUserHandler`                        |
+| routes  | `GenerateRoutes` | `GenerateRoutes(configModule, mux)`         |
+
+They are methods so that another package can receive the module and call them through an
+interface. A standalone function cannot be injected that way.
+
+**A consumer declares what it needs.** A package that needs another module declares a small
+interface named `Injects` in its own package, listing only the methods it calls, and stores it in
+its `Module`:
+
+```go
+type Injects interface {
+	GetBearerTokenLogic(authorization string) string
+	VerifyUserTokenLogic(token string) (authtype.UserPayload, error)
+}
+
+type Module struct {
+	injects Injects
+}
+
+func NewModule(injects Injects) *Module {
+	return &Module{injects: injects}
+}
+```
+
+The consumer never imports the provider. Any type with those methods satisfies the interface.
+When a consumer needs methods from **two different modules**, it declares one interface per
+provider (one field each); a single interface cannot be satisfied by two modules.
+
+**`main` wires everything**, in dependency order:
+
+```go
+authModule := auth.NewModule()
+userModule := user.NewModule()
+configModule := middlewares.NewModule(authModule)
+
+mux = userModule.GenerateRoutes(configModule, mux)
+mux = authModule.GenerateRoutes(configModule, mux)
+```
+
+Only `main` imports every domain. The middleware module is passed to `GenerateRoutes` as an
+argument, so no module has to store it.
+
+**The middleware chain.** `middlewares.Config(configModule, handler, needAuth)` wraps a handler
+`func(r *http.Request, user models.User) (T, errorx.HandledError)`. `Config` is a generic
+**function** taking the module as its first argument, not a method, because Go methods cannot
+have their own type parameters. `needAuth = false` skips token verification and passes an empty
+`models.User` (used by `POST /auth/signin`).
+
+**Types in an injected interface** must live in a package both sides can import, because two
+same-shaped structs in different packages are different types and a method returning one does
+not satisfy an interface asking for the other. Put such a type in `models` (entities) or in the
+owning domain's `<domain>type` leaf subpackage. A `<domain>type` package imports no project
+package.
+
+**Two modules that need each other.** A constructor cannot take both directions. `main` builds
+both, then hands the second to the first through a setter (`moduleA.Inject(moduleB)`). A
+forgotten setter call compiles and fails at runtime with a nil pointer, so prefer passing the
+dependency as an argument (as `GenerateRoutes` does) or moving the shared piece into a leaf
+package. If the provider's type must stay private to its package, `main` may wrap the provider
+in a small adapter that returns the consumer's own type.
+
 ### Import Direction
 
 - **`models`** imports only `internal/database`, the standard library and third-party packages.
-  It never imports a domain package, `httpx` or `auth`. This keeps it a leaf, so entities may
+  It never imports a domain package or `httpx`. This keeps it a leaf, so entities may
   reference each other in both directions.
-- **Domain packages** import `models`, `httpx/*`, `auth` and `database`. A domain imports
-  **another domain only in one direction per pair**; the compiler rejects the other direction.
-- **Two domains must call each other?** Pick, in this order: (1) move the shared piece into a lower
-  package that both import (usually the real answer), (2) the consumer declares a small interface
-  and `main` passes in the concrete implementation (this needs a struct with a constructor
-  instead of standalone functions), (3) publish an event for fire-and-forget side effects.
-  Do not merge two domains just to silence a cycle.
-- **`httpx/middlewares`** imports `models` and `auth`, never a domain package. Domain routes import
-  the middlewares, so a middleware that imported a domain would create a cycle.
-- **`auth`** is a leaf package (JWT sign, verify, bearer parsing, secret config). It is not a
-  domain: the `logins` domain (sign-in) imports the middlewares for its routes, and the middlewares
-  must verify tokens, so with the JWT code inside `logins` that would be the cycle `logins` →
-  `middlewares` → `logins`. Keep `auth` free of any domain import.
-- **Import names:** `models` and the other packages are imported without an alias. Do not name a
-  variable after an imported package (`auth`, `models`, `user`): it shadows the import. In
-  `main.go` the domains are imported as `logins` and `user`.
+- **`<domain>type`** packages import no project package at all.
+- **Domain packages** import `models`, `httpx/*`, `database` and `<domain>type` leaves. A domain
+  **never imports another domain**; it receives what it needs through injection (see Modules
+  and Injection).
+- **`httpx/middlewares`** imports `models` and `<domain>type` leaves, never a domain package.
+  Domain routes import the middlewares, so a middleware that imported a domain would create a
+  cycle. It receives `auth`'s token functions through `middlewares.Injects`.
+- **Import names:** packages are imported without an alias when the package name equals the
+  folder name (`"a.com/test/internal/auth/authtype"`, not `authtype "..."`). Do not name a
+  variable after an imported package (`auth`, `models`, `user`): it shadows the import.
 - **Checks:** `go list -deps ./...` fails on any import cycle, and
   `go list -f '{{.ImportPath}}: {{join .Imports " "}}' ./...` prints the graph.
 
 ### Naming Conventions
 
-- Files: dot-separated lowercase (`payment.service.go`); packages: short lowercase single words.
+- Files: dot-separated lowercase (`payment.service.go`); packages: short lowercase single words
+  with no capitals or underscores, and the package name equals the folder name (`authtype`).
+- Module methods carry a layer suffix: `SigninService`, `ReadAllUserHandler`,
+  `VerifyUserTokenLogic` (see Modules and Injection).
 - Exported identifiers `PascalCase`, unexported `camelCase`; initialisms uppercase (`ItemID`, `UserID`).
 - Entity struct per table (`Account`), update struct with pointer fields (`UpdateAccount`),
   request DTOs `CreateXDto` / `UpdateXDto` / `GetAllXDto`.
@@ -266,6 +379,8 @@ initialization (a package-level `var` runs before `main`, so a stored database h
 - Terminal methods own error translation: `FindAll(ctx, query)`, `FindOne(ctx, query)`,
   `Create(ctx, tx, entity)`, `Update(ctx, query, changes)` (updates the non-nil fields from
   `ParseForUpdate`), `Delete(ctx, query)`, `Count(ctx, query)`.
+- Exists today: `Query`, `FindOne`, `FindOneById`, `FindAll`, `Create`, `Update`, `UpdateById`,
+  `DeleteById`. `Delete(ctx, query)`, `Count` and `database.WithTransaction` are still targets.
 - `tx *gorm.DB` is passed explicitly; `nil` means the shared pool. Methods that receive a
   query do not also take a `tx` — the transaction is bound when `Query(tx)` is called.
 - A missing row is `ErrNotFound` (through `CreateGromError`); services map it to a 404.
@@ -274,9 +389,10 @@ initialization (a package-level `var` runs before `main`, so a stored database h
   constraint). Column names in that map are hardcoded in code, never taken from request keys.
 - Multi-step writes use a transaction helper (`database.WithTransaction`); never a bare `Begin()`.
 
-### Response Format
+### Response Format (target)
 
-All responses go through the response middleware:
+This is the frozen contract from the NestJS backend. The Go middleware does not produce it yet
+(see Known Gaps). All responses go through the response middleware:
 
 ```json
 { "success": true, "message": "OPERATION_DONE", "data": { } }
@@ -293,12 +409,17 @@ a short error-message string. 5xx details are logged, never sent to the client.
 
 ### Authentication
 
-- `POST /auth/signin` — returns `{ token }` (no signup endpoint yet). The URL keeps the `/auth` prefix
-  (frozen API contract); the code is the `logins` domain package.
-- The token is a JWT, verified by the `HasAccess` middleware, which stores the user in the
-  request context under a typed key. Handlers read it with a helper, never from a global.
-- Protected routes are wrapped with the auth middleware; the token is sent as
-  `Authorization: Bearer <token>`.
+- `POST /auth/signin` — returns `{ token }` (no signup endpoint yet). It lives in the `auth`
+  domain and is registered with `needAuth = false`.
+- The token is a JWT signed with HS256. Its claims are `authtype.UserPayload` (`ID`, `Name`,
+  plus the registered claims). There is no expiry, matching the NestJS backend.
+- `auth.Module` owns the token functions: `CreateUserTokenLogic`, `VerifyUserTokenLogic`,
+  `GetBearerTokenLogic`. The middlewares receive the last two through `middlewares.Injects`.
+- A protected route is registered with `needAuth = true`. `withAuthenticate` reads
+  `Authorization: Bearer <token>`, verifies it, loads the user by ID from `models.UserRepository`
+  on every request, and passes it to the handler as its second parameter
+  (`user models.User`). Handlers never read the user from a global or from the context. Any
+  failure is a 401 `invalid token`.
 
 ### Coding Rules (strictly enforced)
 
@@ -314,9 +435,11 @@ a short error-message string. 5xx details are logged, never sent to the client.
    are fine. No generic `If[T]` ternary helper (it evaluates both branches).
 5. **Optional filters** are built with `if` blocks adding to the query chain, never by
    concatenating SQL.
-6. **Logic in `.logic.go` files.** Business calculation and data transformation are pure
-   functions: data in, data out, no database, no HTTP, no logging.
-7. **Services only orchestrate**: call repositories, call logic functions, return results.
+6. **Logic in `.logic.go` files.** Business calculation and data transformation are `...Logic`
+   methods on the domain `Module`: data in, data out, no database, no HTTP, no logging. They do
+   not use the receiver for state, so they are tested as pure functions.
+7. **Services only orchestrate**: `...Service` methods call repositories and logic, and return
+   results.
 8. **`PUT` for full updates** (all fields required), **`PATCH`** for partial (pointer-field DTO;
    `nil` means "not provided").
 9. **SQL safety.** Values go through `?` placeholders. Any `ORDER BY` fragment must come from a
@@ -330,11 +453,18 @@ a short error-message string. 5xx details are logged, never sent to the client.
 13. **Entities and repositories live in `internal/models`**, never in a domain package, and
     `models` imports no domain. A new import must keep `go list -deps ./...` free of cycles (see
     Import Direction).
+14. **A domain never imports another domain.** It declares an `Injects` interface for what it
+    needs and receives the module from `main`. A type named in an injected interface lives in
+    `models` or a `<domain>type` leaf (see Modules and Injection).
 
 ### Conventions Already Decided
 
-- Services and handlers are **standalone functions**. A struct is introduced only for a
-  dependency or state; the generic repository struct holds just a table name.
+- Logic, services, handlers and routes are **methods on the domain `Module`**, so a module can
+  be injected into another package. Shared infrastructure helpers (`dtox`, `errorx`, `logx`,
+  `database`) stay standalone functions; the generic repository struct holds just a table name.
+- Repositories are package-level variables in `models` and are used directly, not injected.
+  They sit in a leaf package, so they cause no cycle. The cost is that a service cannot be
+  unit-tested with a fake repository; database behaviour is covered by the E2E layer.
 - **Values by default** for DTOs, entities and results; **pointers** for handles
   (`*gorm.DB`), out-parameters, uncopyable types, and "absent" fields (PATCH, nullable columns).
 - **One receiver kind per type.** A value receiver is required where a value is type-asserted
@@ -703,8 +833,9 @@ GOOSE_DRIVER=mysql
 GOOSE_DBSTRING=...
 GOOSE_MIGRATION_DIR=internal/database/migrations
 
-# SECRET (target)
-JWT_SECRET_KEY=...
+# SECRET — the code reads JWT_SECRET today and falls back to "123456" when it is unset.
+# Target: JWT_SECRET_KEY (the NestJS name), required, no fallback.
+JWT_SECRET=...
 
 # E2E TEST (target) — must be a real STAGE user (plaintext password), and the owner must
 # already have exactly two related users set up in STAGE

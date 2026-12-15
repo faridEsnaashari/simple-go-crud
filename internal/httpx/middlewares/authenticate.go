@@ -4,12 +4,12 @@ import (
 	"fmt"
 	"net/http"
 
-	"a.com/test/internal/auth"
 	errorx "a.com/test/internal/httpx/errors"
 	"a.com/test/internal/models"
 )
 
-func WithAuthenticate[T any](
+func withAuthenticate[T any](
+	module *Module,
 	f func(r *http.Request, user models.User) (res T, herr errorx.HandledError),
 	needed bool,
 ) func(r *http.Request) (res T, herr errorx.HandledError) {
@@ -20,13 +20,13 @@ func WithAuthenticate[T any](
 
 		header := r.Header.Get("Authorization")
 
-		bearer := auth.GetBearerToken(header)
+		bearer := module.injects.GetBearerTokenLogic(header)
 
 		if len(bearer) < 1 {
 			return res, errorx.AuthError(fmt.Errorf("invalid token"))
 		}
 
-		userPayload, err := auth.VerifyUserToken(bearer)
+		userPayload, err := module.injects.VerifyUserTokenLogic(bearer)
 		if err != nil {
 			return res, errorx.AuthError(fmt.Errorf("invalid token"))
 		}

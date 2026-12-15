@@ -1,4 +1,4 @@
-package logins
+package auth
 
 import (
 	"net/http"
@@ -8,7 +8,7 @@ import (
 	"a.com/test/internal/models"
 )
 
-func SinginHandler(req *http.Request, user models.User) (SigninResponseDto, errorx.HandledError) {
+func (module *Module) SinginHandler(req *http.Request, user models.User) (SigninResponseDto, errorx.HandledError) {
 	var dto SigninDto
 
 	data, err, serverErr := dtox.ValidateDto(req.Body, dto, dtox.BodyParser)
@@ -20,5 +20,5 @@ func SinginHandler(req *http.Request, user models.User) (SigninResponseDto, erro
 		return SigninResponseDto{}, errorx.ValidationError(err)
 	}
 
-	return SigninService(req.Context(), data)
+	return module.SigninService(req.Context(), data)
 }

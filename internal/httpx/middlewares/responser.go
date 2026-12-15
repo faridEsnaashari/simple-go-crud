@@ -25,7 +25,7 @@ type Response struct {
 	Data       any            `json:"data"`
 }
 
-func WithResponser(
+func withResponser(
 	f func(w http.ResponseWriter, r *http.Request) Response,
 ) func(w http.ResponseWriter, r *http.Request) Response {
 	return func(w http.ResponseWriter, r *http.Request) Response {
