@@ -28,17 +28,17 @@ debts automatically. The name "خرج" means "expense" in Persian.
 Places where the code is unfinished or differs from what this file describes. Remove an entry
 when it is fixed.
 
-- **Response envelope.** The middleware returns `{ status: "success" | "failed", message,
-  httpStatus, data }`. The frozen contract is `{ success, message: "OPERATION_DONE", data }`.
+- **`GET /user/related-user` order.** The NestJS backend returns the caller first
+  (`[user, ...relatedUsers]`); `FindRelatedUsersService` appends the caller last.
+- **Response envelope.** The middleware returns `{ success, message, httpStatus, data }` with an
+  empty `message` on success. The frozen contract is `{ success, message: "OPERATION_DONE",
+  data }`, with no `httpStatus` field.
 - **Route registration is in `main.go`**, not behind an exported constructor. The E2E plan needs
   `main` and the tests to build the HTTP handler through the same function.
 - **Passwords are compared in plaintext** (inherited from the NestJS backend).
 - **No tests yet**, no `pre-push` hook, no graceful shutdown, no `APP_ENV` switch (the code reads
   `MYSQL_*` only).
-- **`GET /user`** exists in code (lists `id` and `name` of all users) but is not in the API
-  Reference table; `GET /user/related-user` is in the table but not implemented.
-- **Small leftovers:** `internal/user/user.handlers.go` declares an unused `type Handler struct{}`;
-  `internal/database/connector.go` contains code comments, which the no-comments rule forbids.
+- **Small leftovers:** `internal/database/connector.go` contains code comments, which the no-comments rule forbids.
 
 ---
 
@@ -67,6 +67,12 @@ when it is fixed.
   injection, a renamed package or function, a moved type, a new convention) — update the matching
   section of this file before reporting the work as finished. This applies when the user makes
   the change themselves and asks for a review, too. See "Maintaining This File".
+- **Update the Yaak collection on every route change, in the same turn.** Whenever a route is
+  added, removed, renamed, or its method, path, body, query parameters or auth requirement
+  changes — by Claude or by the user — update the matching request in Yaak through the Yaak MCP
+  server before reporting the work as finished. See "Yaak Collection" for the layout. If the Yaak
+  tools are not available (Yaak closed, plugin missing), say so and list the changes that still
+  have to be made there.
 - **Do not change any file except `CLAUDE.md`.** The user writes all the code themselves to
   learn. Instead of editing, print the code in the chat, explain it, and review code the user
   writes.
@@ -128,6 +134,38 @@ function signature), write it here in the same change, and remove what it replac
 decision and its reason, not the history of how it was reached. When code and this file
 disagree and the code is the user's deliberate choice, the code wins and this file is corrected;
 when the code is unfinished, list it under "Known Gaps".
+
+---
+
+## Yaak Collection
+
+The API requests for this project live in Yaak (the user's API client), reached through the
+`yaak` MCP server (`http://127.0.0.1:64343/mcp`, available only while Yaak is open).
+
+- **Location:** workspace `Yaak`, folder `go-kharj`. Other folders in that workspace (`kharj` for
+  the NestJS backend, `drnext`, `dr-sina`) belong to other projects and are never touched.
+- **One subfolder per module**, named after the domain package: `auth`, `user`, `unit`. A new
+  domain gets a new subfolder.
+- **One request per route**, named after its handler in plain words: `SigninHandler` → `Sign in`,
+  `FindRelatedUsersHandler` → `Find related users`, `ReadAllUnitsHandler` → `Read all units`.
+- **Variables, never literal values.** The URL is `${[ host ]}<path>`. A protected route
+  (`needAuth = true`) uses bearer auth with the token `${[ token ]}`; a public route has no auth.
+  Never write a host or a token into a request.
+- **Environment:** `kharj-go-local` defines `host` (`http://localhost:8000`) and `token`. The
+  environments `kharj-local` and `kharj-Production` define the same two names for the NestJS
+  backend, so the environment selected in Yaak decides which server a request reaches.
+- **The MCP cannot create or edit environments or variables.** When a variable is needed or its
+  value must change, tell the user the name and value to set.
+- **Do not send requests** from Yaak unless the user asks: they hit whichever server the selected
+  environment points at.
+
+Current requests:
+
+| Subfolder | Name               | Request                       | Auth   |
+|-----------|--------------------|-------------------------------|--------|
+| `auth`    | Sign in            | `POST ${[ host ]}/auth/signin`  | none   |
+| `user`    | Find related users | `GET ${[ host ]}/user/related-user` | bearer |
+| `unit`    | Read all units     | `GET ${[ host ]}/unit`          | bearer |
 
 ---
 
@@ -196,8 +234,8 @@ internal/
     ├── <domain>.dto.go         request and response DTOs with validate tags
     ├── <domain>.config.go      Configs struct and GetConfigs(): the domain's own environment values
     ├── <domain>.logic.go       business functions with no database or HTTP access (unit-tested)
-    ├── <domain>.service.go     orchestration: call repositories and logic functions
-    ├── <domain>.handlers.go    HTTP handlers: parse input, call the service, return the result
+    ├── <domain>.service.go     orchestration: call repositories and logic; returns domain data
+    ├── <domain>.handlers.go    HTTP handlers: parse input, call the service, build the response
     └── <domain>type/           leaf subpackage for types other packages must name (only when needed)
 ```
 
@@ -219,7 +257,7 @@ internal/
 ├── database/      the database module (Module, NewModule), Configs and GetConfigs (MYSQL_*),
 │                  connector, GORM setup, generic repository, error translation, migrations/
 └── httpx/
-    ├── dto/           ValidateDto, BodyParser, PathParser
+    ├── dto/           ValidateDto, BodyParser, PathParser; dto/dtotype holds DtoValidationFailed
     ├── errors/        HandledError and its constructors
     ├── logs/          logx wrapper over slog
     └── middlewares/   middleware.module.go (AuthInjects, Module, NewModule), config.go (Config).
@@ -248,8 +286,8 @@ with a layer suffix:
 | Layer   | Method name      | Example                                     |
 | ------- | ---------------- | ------------------------------------------- |
 | logic   | `<Verb>Logic`    | `VerifyUserTokenLogic`, `CreateUserTokenLogic` |
-| service | `<Verb>Service`  | `SigninService`, `ReadAllUserService`       |
-| handler | `<Verb>Handler`  | `ReadAllUserHandler`                        |
+| service | `<Verb>Service`  | `SigninService`, `FindRelatedUsersService`  |
+| handler | `<Verb>Handler`  | `FindRelatedUsersHandler`                   |
 | routes  | `GenerateRoutes` | `GenerateRoutes(configModule, mux)`         |
 
 They are methods so that another package can receive the module and call them through an
@@ -340,7 +378,7 @@ call in `main`. The middleware module is passed to `GenerateRoutes` as an argume
 module has to store it.
 
 **The middleware chain.** `middlewares.Config(configModule, handler, needAuth)` wraps a handler
-`func(r *http.Request, user models.User) (T, errorx.HandledError)`. `Config` is a generic
+`func(r *http.Request, user models.User) (T, *errorx.HandledError)`. `Config` is a generic
 **function** taking the module as its first argument, not a method, because Go methods cannot
 have their own type parameters. `needAuth = false` skips token verification and passes an empty
 `models.User` (used by `POST /auth/signin`).
@@ -424,7 +462,10 @@ The database module is therefore not passed to the domains.
 - **`models`** imports only `internal/database`, the standard library and third-party packages.
   It never imports a domain package or `httpx`. This keeps it a leaf, so entities may
   reference each other in both directions.
-- **`<domain>type`** packages import no project package at all.
+- **`<domain>type`** packages import no project package at all. This includes
+  `httpx/dto/dtotype`.
+- **`httpx/dto`** imports `httpx/errors` and `dtotype`. **`httpx/errors`** imports `database`
+  and `dtotype`, and never `httpx/dto`.
 - **`bootstrap`** is the composition root. No domain, `models`, `httpx` or `database` package
   ever imports `bootstrap`.
 - **`common`** imports the packages whose `GetConfigs` it calls (`auth`, `database`). Besides
@@ -449,7 +490,10 @@ The database module is therefore not passed to the domains.
 
 - Files: dot-separated lowercase (`payment.service.go`); packages: short lowercase single words
   with no capitals or underscores, and the package name equals the folder name (`authtype`).
-- Module methods carry a layer suffix: `SigninService`, `ReadAllUserHandler`,
+- Route patterns are `"METHOD /path"` and the path **always starts with `/`**
+  (`"GET /user/related-user"`). `http.ServeMux` treats anything before the first `/` as a host
+  name, so a missing slash compiles and registers but never matches a normal request.
+- Module methods carry a layer suffix: `SigninService`, `FindRelatedUsersHandler`,
   `VerifyUserTokenLogic` (see Modules and Injection).
 - Exported identifiers `PascalCase`, unexported `camelCase`; initialisms uppercase (`ItemID`, `UserID`).
 - Entity struct per table (`Account`), update struct with pointer fields (`UpdateAccount`),
@@ -565,9 +609,14 @@ a short error-message string. 5xx details are logged, never sent to the client.
    concatenating SQL.
 6. **Logic in `.logic.go` files.** Business calculation and data transformation are `...Logic`
    methods on the domain `Module`: data in, data out, no database, no HTTP, no logging. They do
-   not use the receiver for state, so they are tested as pure functions.
+   not use the receiver for state, so they are tested as pure functions. **A logic function
+   never returns `errorx.HandledError`**; when it can fail it returns a plain `error`, and the
+   service that called it decides which HTTP error that becomes.
 7. **Services only orchestrate**: `...Service` methods call repositories and logic, and return
-   results.
+   results. **A service never returns a response DTO**: it returns domain data (entities from
+   `models`, primitives such as a token string, or a plain result struct). Its error return is
+   always `*errorx.HandledError` (see Layer Contracts). **A service returns full entities**; it
+   does not trim columns for one endpoint.
 8. **`PUT` for full updates** (all fields required), **`PATCH`** for partial (pointer-field DTO;
    `nil` means "not provided").
 9. **SQL safety.** Values go through `?` placeholders. Any `ORDER BY` fragment must come from a
@@ -585,6 +634,85 @@ a short error-message string. 5xx details are logged, never sent to the client.
     needs and receives the module from `bootstrap`. A type named in an injected interface lives in
     `models` or a `<domain>type` leaf (see Modules and Injection).
 
+### Layer Call Direction
+
+Calls go one way, from the outside in:
+
+```
+route  ->  handler  ->  service  ->  logic
+                                 ->  repository (models)
+```
+
+- **A lower layer never calls an upper layer.** Logic never calls a service, a handler or a
+  repository. A service never calls a handler. A repository calls nothing above it. Nothing
+  calls a route.
+- **A handler calls exactly one service.** It parses and validates the request, makes one
+  `...Service` call, and builds the response from the result. When an endpoint needs data from
+  two services, that composition is a new service (which calls the other two), never two calls
+  in the handler. A handler never calls logic or a repository directly.
+- **A service may call** repositories, logic, and other services — its own module's, or another
+  module's through injection (see Modules and Injection).
+- **Logic may call** other logic only. It stays pure: data in, data out.
+- **Middlewares are outside these layers.** They wrap handlers, and may call logic through an
+  injected interface (`authInjects.VerifyUserTokenLogic`) and read a repository
+  (`models.UserRepository`).
+
+This keeps every business decision in services and logic, where it is testable without HTTP, and
+makes a handler readable in one glance: validate, one call, shape the response.
+
+### Layer Contracts
+
+What each layer may return. The error type changes exactly once, in the service.
+
+| Layer   | Returns                              | Error type             |
+| ------- | ------------------------------------ | ---------------------- |
+| logic   | data                                 | `error` (plain)        |
+| service | domain data, never a response DTO    | `*errorx.HandledError` |
+| handler | the response (DTO or entities)       | `*errorx.HandledError` |
+
+- **Logic returns `error`.** Logic knows nothing about HTTP, so it cannot choose a status code.
+  `CreateUserTokenLogic(name, id) (string, error)`.
+- **The service converts.** It wraps a failure with the `errorx` constructor that carries the
+  right status: `errorx.DatabaseError(e)`, `errorx.AuthError(err)`, `errorx.InternalError(err)`,
+  `errorx.NotFoundError(ctx)`.
+- **`*errorx.HandledError`, and `nil` means success.** Every `errorx` constructor returns a
+  pointer. A service returns `value, nil` on success, and callers test `if err != nil`. Never
+  return or compare against an empty `errorx.HandledError{}`.
+- **The handler builds the response.** It parses and validates the request, calls the service,
+  and shapes what the client receives. Response DTO types (`SigninResponseDto`) are named only
+  in handlers:
+
+  ```go
+  func (module *Module) SigninService(ctx context.Context, dto SigninDto) (string, *errorx.HandledError)
+
+  func (module *Module) SigninHandler(req *http.Request, _ models.User) (SigninResponseDto, *errorx.HandledError) {
+  	token, signinErr := module.SigninService(req.Context(), data)
+  	if signinErr != nil {
+  		return SigninResponseDto{}, signinErr
+  	}
+
+  	return SigninResponseDto{Token: token}, nil
+  }
+  ```
+
+  A handler may return entities directly (`[]models.Unit`) when the response is the entity
+  list unchanged. A request DTO (`SigninDto`) may be passed into a service; the rule is about
+  response DTOs.
+- **Services return full data; the response DTO decides what leaves the server.** A service may
+  be reused by other handlers and other services, so it loads and returns complete entities and
+  does not narrow its query to what one response needs. Hiding or dropping fields (`password`,
+  `relatedCode`, timestamps) is done only by the handler, when it maps the result to the response
+  DTO. `FindRelatedUsersService` returns `[]models.User` with every column, and
+  `FindRelatedUsersHandler` maps them to `RelatedUserResponseDto` (`id`, `name`). Because of
+  this, a handler never returns an entity that has a sensitive field without mapping it first.
+- **Why a pointer and not the `error` interface.** `*errorx.HandledError` does not implement
+  `error`, on purpose: a nil `*HandledError` stored in an `error` interface is not `== nil`, a
+  classic Go trap. Keeping the concrete pointer type end to end avoids it, and the middleware
+  reads `ErrorStatus` without a type assertion.
+- **The middleware chain uses the same pointer.** `withAuthenticate`, `withSafeCall` and
+  `withHandleError` all carry `*errorx.HandledError`. `withHandleError` treats `nil` as success;
+  a non-nil error with no status is answered as 500.
+
 ### Conventions Already Decided
 
 - Logic, services, handlers and routes are **methods on the domain `Module`**, so a module can
@@ -601,8 +729,25 @@ a short error-message string. 5xx details are logged, never sent to the client.
   is conventional.
 - Timestamps are `DATETIME` in `Asia/Tehran`: the driver `Loc`, the MySQL session time zone
   and API formatting (`2006-01-02 15:04:05`) all use that zone.
-- `ValidateDto` returns `(data, validationFailures, serverError)`; a non-validation error from
-  the validator is a 500, never a pass.
+- **Validation helpers return the handled error themselves.**
+  `dtox.ValidateDto(body, dto, parser)` returns `(data, *errorx.HandledError)` and
+  `dtox.PathParser(path)` returns `(int, *errorx.HandledError)`; `nil` means valid. A handler
+  only passes the error on:
+
+  ```go
+  data, err := dtox.ValidateDto(req.Body, dto, dtox.BodyParser)
+  if err != nil {
+  	return SigninResponseDto{}, err
+  }
+  ```
+
+  Handlers never build a validation or server error for these helpers.
+- **`errorx.ValidationError(failures, serverErr)` decides the status.** A non-nil `serverErr`
+  (a failure of the validator itself, not of the input) becomes a 500 through
+  `errorx.InternalError`; otherwise the failures become a 400.
+- **`DtoValidationFailed` lives in the leaf `internal/httpx/dto/dtotype`**, because `dtox`
+  imports `errorx` (to return the error) and `errorx` names the type (in `HandledError.DtoErrors`).
+  With the type in either of the two packages they would import each other.
 - The validator is created once at package level.
 
 ### Key Business Logic

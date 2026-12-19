@@ -8,7 +8,7 @@ import (
 	"a.com/test/internal/models"
 )
 
-func (module *Module) SigninService(ctx context.Context, dto SigninDto) (SigninResponseDto, errorx.HandledError) {
+func (module *Module) SigninService(ctx context.Context, dto SigninDto) (string, *errorx.HandledError) {
 	query := models.UserRepository.
 		Query(nil).
 		Where("name = ?", dto.Username).
@@ -16,13 +16,13 @@ func (module *Module) SigninService(ctx context.Context, dto SigninDto) (SigninR
 	r, e := models.UserRepository.FindOne(ctx, query)
 
 	if e != nil || r.Name == "" {
-		return SigninResponseDto{}, errorx.AuthError(fmt.Errorf("wrong username or password"))
+		return "", errorx.AuthError(fmt.Errorf("wrong username or password"))
 	}
 
 	token, err := module.CreateUserTokenLogic(r.Name, r.ID)
 	if err != nil {
-		return SigninResponseDto{}, errorx.InternalError(err)
+		return "", errorx.InternalError(err)
 	}
 
-	return SigninResponseDto{Token: token}, errorx.HandledError{}
+	return token, nil
 }

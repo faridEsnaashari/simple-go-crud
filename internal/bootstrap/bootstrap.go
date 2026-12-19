@@ -11,6 +11,7 @@ import (
 	"a.com/test/internal/database"
 	logx "a.com/test/internal/httpx/logs"
 	"a.com/test/internal/httpx/middlewares"
+	"a.com/test/internal/unit"
 	"a.com/test/internal/user"
 )
 
@@ -18,6 +19,7 @@ type Modules struct {
 	CommonModule     *common.Module
 	DatabaseModule   *database.Module
 	UserModule       *user.Module
+	UnitModule       *unit.Module
 	AuthModule       *auth.Module
 	MiddlewareModule *middlewares.Module
 }
@@ -45,12 +47,14 @@ func BootStrap() *Modules {
 
 	authModule := auth.NewModule(commonModule)
 	userModule := user.NewModule()
+	unitModule := unit.NewModule()
 	middlewareModule := middlewares.NewModule(authModule)
 
 	return &Modules{
 		CommonModule:     commonModule,
 		DatabaseModule:   databaseModule,
 		UserModule:       userModule,
+		UnitModule:       unitModule,
 		AuthModule:       authModule,
 		MiddlewareModule: middlewareModule,
 	}

@@ -7,22 +7,15 @@ import (
 	logx "a.com/test/internal/httpx/logs"
 )
 
-type ResponseStatus string
-
-const (
-	SuccessResponseStatus ResponseStatus = "success"
-	FailedResponseStatus  ResponseStatus = "failed"
-)
-
 type StringReponse struct {
 	Message string `json:"message"`
 }
 
 type Response struct {
-	Status     ResponseStatus `json:"status"`
-	Message    string         `json:"message"`
-	HttpStatus int            `json:"httpStatus,omitempty"`
-	Data       any            `json:"data"`
+	Success    bool   `json:"success"`
+	Message    string `json:"message"`
+	HttpStatus int    `json:"httpStatus,omitempty"`
+	Data       any    `json:"data"`
 }
 
 func withResponser(
@@ -46,7 +39,7 @@ func withResponser(
 		if err != nil {
 			logx.Error("RESPONSE_ENCODE_ERROR", "err", err)
 			return Response{
-				Status:     FailedResponseStatus,
+				Success:    false,
 				HttpStatus: http.StatusInternalServerError,
 			}
 		}

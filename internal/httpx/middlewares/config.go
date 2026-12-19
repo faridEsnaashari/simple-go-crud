@@ -9,7 +9,7 @@ import (
 
 func Config[T any](
 	module *Module,
-	fn func(r *http.Request, user models.User) (T, errorx.HandledError),
+	fn func(r *http.Request, user models.User) (T, *errorx.HandledError),
 	needAuth bool,
 ) func(w http.ResponseWriter, r *http.Request) {
 	witAuth := withAuthenticate(module, fn, needAuth)

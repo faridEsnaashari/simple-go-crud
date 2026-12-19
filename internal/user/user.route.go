@@ -7,7 +7,7 @@ import (
 )
 
 func (module *Module) GenerateRoutes(configModule *middlewares.Module, mux *http.ServeMux) *http.ServeMux {
-	mux.HandleFunc("GET /user", middlewares.Config(configModule, module.ReadAllUserHandler, true))
+	mux.HandleFunc("GET /user/related-user", middlewares.Config(configModule, module.FindRelatedUsersHandler, true))
 
 	return mux
 }

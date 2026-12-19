@@ -16,6 +16,7 @@ func main() {
 	mux := http.NewServeMux()
 	mux = modules.UserModule.GenerateRoutes(modules.MiddlewareModule, mux)
 	mux = modules.AuthModule.GenerateRoutes(modules.MiddlewareModule, mux)
+	mux = modules.UnitModule.GenerateRoutes(modules.MiddlewareModule, mux)
 
 	config := modules.CommonModule.MainConfigs
 	logx.InfoString("MAIN", fmt.Sprintf("running on port: %s", config.AppPort))

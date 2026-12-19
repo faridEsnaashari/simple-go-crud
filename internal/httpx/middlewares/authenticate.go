@@ -10,10 +10,10 @@ import (
 
 func withAuthenticate[T any](
 	module *Module,
-	f func(r *http.Request, user models.User) (res T, herr errorx.HandledError),
+	f func(r *http.Request, user models.User) (res T, herr *errorx.HandledError),
 	needed bool,
-) func(r *http.Request) (res T, herr errorx.HandledError) {
-	return func(r *http.Request) (res T, herr errorx.HandledError) {
+) func(r *http.Request) (res T, herr *errorx.HandledError) {
+	return func(r *http.Request) (res T, herr *errorx.HandledError) {
 		if !needed {
 			return f(r, models.User{})
 		}
