@@ -195,6 +195,51 @@ func (repo Repository[Model, UpdateModel]) FindOneById(
 	return r[0], nil
 }
 
+func (repo Repository[Model, UpdateModel]) Paginate(
+	ctx context.Context,
+	query gorm.ChainInterface[Model],
+	page int,
+	size int,
+) (Paginated[Model], error) {
+	q := query
+	if query == nil {
+		q = repo.Query(nil)
+	}
+
+	count, countErr := q.Count(ctx, "*")
+	if countErr != nil {
+		return Paginated[Model]{}, CreateGromError(countErr)
+	}
+
+	rows, findErr := q.Order(repo.table + ".id").Limit(size).Offset((page - 1) * size).Find(ctx)
+	if findErr != nil {
+		return Paginated[Model]{}, CreateGromError(findErr)
+	}
+
+	return Paginated[Model]{Rows: rows, Count: count}, nil
+}
+
+func (repo Repository[Model, UpdateModel]) Delete(
+	ctx context.Context,
+	query gorm.ChainInterface[Model],
+) (int, error) {
+	if query == nil {
+		return 0, ErrDeleteWithoutConditions
+	}
+
+	deleted, err := query.Delete(ctx)
+	if err != nil {
+		return 0, CreateGromError(err)
+	}
+
+	return deleted, nil
+}
+
+type Paginated[Model any] struct {
+	Rows  []Model
+	Count int64
+}
+
 type WithParseForUpdate interface {
 	ParseForUpdate() map[string]any
 }

@@ -23,6 +23,38 @@ func NotFoundError(ctx string) *HandledError {
 	}
 }
 
+func NotFoundMessageError(message string) *HandledError {
+	return &HandledError{
+		ErrorStatus: http.StatusNotFound,
+		Reason:      message,
+		Message:     message,
+	}
+}
+
+func ForbiddenError(message string) *HandledError {
+	return &HandledError{
+		ErrorStatus: http.StatusForbidden,
+		Reason:      message,
+		Message:     message,
+	}
+}
+
+func ConflictError(message string) *HandledError {
+	return &HandledError{
+		ErrorStatus: http.StatusConflict,
+		Reason:      message,
+		Message:     message,
+	}
+}
+
+func UnprocessableError(message string) *HandledError {
+	return &HandledError{
+		ErrorStatus: http.StatusUnprocessableEntity,
+		Reason:      message,
+		Message:     message,
+	}
+}
+
 func ValidationError(errors []dtotype.DtoValidationFailed, serverErr error) *HandledError {
 	if serverErr != nil {
 		return InternalError(serverErr)
@@ -81,5 +113,18 @@ func AuthError(err error) *HandledError {
 		ErrorStatus: http.StatusUnauthorized,
 		Reason:      "auth error",
 		Message:     message,
+	}
+}
+
+func EnumFailed[T ~string](field string, valids []T) dtotype.DtoValidationFailed {
+	tag := field + " should be: "
+
+	for _, valid := range valids {
+		tag += string(valid) + ", "
+	}
+
+	return dtotype.DtoValidationFailed{
+		Tag:   tag,
+		Field: field,
 	}
 }

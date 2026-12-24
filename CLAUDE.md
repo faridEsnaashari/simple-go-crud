@@ -16,7 +16,8 @@ debts automatically. The name "خرج" means "expense" in Persian.
 - This repository is backend only.
 - The repo started as a copy of the learning todo project (`projects/go/3`). The module path
   `a.com/test` is a **placeholder** to be renamed.
-- Implemented so far: `POST /auth/signin` and `GET /user`, plus the shared infrastructure
+- Implemented so far: `POST /auth/signin`, `GET /user/related-user`, `GET /unit`, `GET /bank`,
+  the five `/payment` routes and the six `/account` routes, plus the shared infrastructure
   (database, generic repository, middleware chain, modules and injection).
 - Sections marked **(target)** describe what is being built, not what exists yet. Update the
   marker when the code lands.
@@ -30,6 +31,27 @@ when it is fixed.
 
 - **`GET /user/related-user` order.** The NestJS backend returns the caller first
   (`[user, ...relatedUsers]`); `FindRelatedUsersService` appends the caller last.
+- **`GET /unit` and `GET /bank` return every row.** `ReadAllUnitsService` and
+  `ReadAllBanksService` list the whole table ordered by `id`. The contract is "general + own, or
+  a related user's book via `?userId=`": rows where `user_id IS NULL` or equals the target user,
+  resolved through `ResolveTargetUserID`. The other bank and unit routes (`GET /:id`, `POST`,
+  `PUT`, `DELETE`) are not implemented.
+- **Payment routes.** Not exercised against real rows: STAGE has no accounts or payments, so
+  a real allocation, update and delete were checked only through the unit cases of the logic,
+  the DTO mapping and the generated SQL. Not-found messages go through `errorx.NotFoundError`,
+  so they read `no-accounts-found not found`, `uncomplete-payment-not-found not found`,
+  `target-user-not-found not found` and `payment not found`; NestJS sends `no-accounts-found`,
+  `uncomplete-payment-not-found`, `target-user-not-found` and `not found`. `POST /payment`
+  answers `200`; NestJS answers `201`. A response always carries `description`,
+  `uncompletePaymentId`, `remain` and `paidAt` (as `null` when empty). `UpdatePayment` cannot
+  set `description` back to `NULL`. `Repository.Update` does not set `updated_at`.
+- **Account routes.** Not exercised against real rows: STAGE has no accounts, so the populated
+  list/detail/statistic responses and a successful create/delete were only checked through the
+  generated SQL and the DTO mapping. `POST /account` answers `200`; NestJS answers `201`.
+  Dates are RFC 3339 with the `+03:30` offset; NestJS sends UTC ISO strings. `?page=0` and a
+  non-numeric query value are rejected with `400`; NestJS treats `page=0` as page 1.
+  Validation failures report the Go field name for `validate` tags (`OwnedBy`) but the wire
+  name for query parse errors (`page`).
 - **Response envelope.** The middleware returns `{ success, message, httpStatus, data }` with an
   empty `message` on success. The frozen contract is `{ success, message: "OPERATION_DONE",
   data }`, with no `httpStatus` field.
@@ -144,7 +166,7 @@ The API requests for this project live in Yaak (the user's API client), reached 
 
 - **Location:** workspace `Yaak`, folder `go-kharj`. Other folders in that workspace (`kharj` for
   the NestJS backend, `drnext`, `dr-sina`) belong to other projects and are never touched.
-- **One subfolder per module**, named after the domain package: `auth`, `user`, `unit`. A new
+- **One subfolder per module**, named after the domain package: `auth`, `user`, `unit`, `bank`, `payment`, `account`. A new
   domain gets a new subfolder.
 - **One request per route**, named after its handler in plain words: `SigninHandler` → `Sign in`,
   `FindRelatedUsersHandler` → `Find related users`, `ReadAllUnitsHandler` → `Read all units`.
@@ -166,6 +188,18 @@ Current requests:
 | `auth`    | Sign in            | `POST ${[ host ]}/auth/signin`  | none   |
 | `user`    | Find related users | `GET ${[ host ]}/user/related-user` | bearer |
 | `unit`    | Read all units     | `GET ${[ host ]}/unit`          | bearer |
+| `bank`    | Read all banks     | `GET ${[ host ]}/bank`          | bearer |
+| `payment` | Get payment categories | `GET ${[ host ]}/payment/categories` | bearer |
+| `payment` | Get all payments | `GET ${[ host ]}/payment` (query: page, size, bankId, unitId, ownedBy, category) | bearer |
+| `payment` | Create payment | `POST ${[ host ]}/payment` (JSON body) | bearer |
+| `payment` | Update payment | `PUT ${[ host ]}/payment/1` (JSON body) | bearer |
+| `payment` | Delete payment | `DELETE ${[ host ]}/payment/1` | bearer |
+| `account` | Find all accounts | `GET ${[ host ]}/account` (query: page, size, ownedBy, bankId, unitId, userId) | bearer |
+| `account` | Get accounts grouped by unit | `GET ${[ host ]}/account/static/group-by-unit` (query: unitId) | bearer |
+| `account` | Get weekly payment and income | `GET ${[ host ]}/account/static/weekly-payment-income` (query: unitId) | bearer |
+| `account` | Find one account | `GET ${[ host ]}/account/1` | bearer |
+| `account` | Create account | `POST ${[ host ]}/account` (JSON body) | bearer |
+| `account` | Delete account | `DELETE ${[ host ]}/account/1` | bearer |
 
 ---
 
@@ -243,9 +277,21 @@ A domain only has the files it needs. Domains that exist today:
 
 - `auth` — sign-in and JWT: module, config, dto, logic, service, handlers, routes, plus
   `auth/authtype`.
-- `user` — module, service, handlers, route.
+- `user` — module, dto, service, handlers, route.
+- `unit` — module, service, handlers, route.
+- `bank` — module, service, handlers, route.
+- `payment` — module (injects common as `CommonInjects` for the time zone, loaded once in
+  `NewModule`, which returns an error), dto, logic, service, handlers, route, plus
+  `payment/paymenttype` (`PaymentCategoryEnum` constants, `PaymentCategories()`, the
+  `PaymentCategory` struct and the logic result type `SelectedAccount`). Five routes:
+  categories, list, create, update, delete.
 
-Entities and repositories that exist today: `User`.
+- `account` — module (injects the user module as `UserInjects`), dto, logic, service, handlers,
+  route. Six routes: list, group-by-unit, weekly-payment-income, find one, create, delete.
+
+Entities and repositories that exist today: `User`, `UserRelation`, `Unit`, `Bank`, `Payment`,
+`Account`, `Income`, `AccountDebt`, `UncompletePayment` (`Income` and `UncompletePayment` have
+no update fields and untyped `Category`/`Source`/`Type` yet).
 
 Shared infrastructure, with no domain code:
 
@@ -257,7 +303,7 @@ internal/
 ├── database/      the database module (Module, NewModule), Configs and GetConfigs (MYSQL_*),
 │                  connector, GORM setup, generic repository, error translation, migrations/
 └── httpx/
-    ├── dto/           ValidateDto, BodyParser, PathParser; dto/dtotype holds DtoValidationFailed
+    ├── dto/           ValidateDto, ValidateQuery, BodyParser, QueryParser, PathParser; dto/dtotype holds DtoValidationFailed, Amount, PaginatedResponseDto, DateTimeLayout
     ├── errors/        HandledError and its constructors
     ├── logs/          logx wrapper over slog
     └── middlewares/   middleware.module.go (AuthInjects, Module, NewModule), config.go (Config).
@@ -265,7 +311,7 @@ internal/
                        -> withResponser -> withLogger
 ```
 
-Planned domains use the same layout: `bank` (BankProvider enum), `unit`, `account`
+Planned domains use the same layout (`bank` will also get the BankProvider enum): `account`
 (logic: GroupAccountsByUnit), `payment` (logic: SelectAccountsForPayment, SortAccounts, GetPrice,
 RestoreBalance, DeductBalance, HasSufficientBalance; hardcoded categories map), `income` (logic:
 CalculateUpdatedBalance), `exchange`, `accountdebt`, `debt` (logic: GroupDebts, NetDebtGroups,
@@ -459,9 +505,10 @@ The database module is therefore not passed to the domains.
 
 ### Import Direction
 
-- **`models`** imports only `internal/database`, the standard library and third-party packages.
-  It never imports a domain package or `httpx`. This keeps it a leaf, so entities may
-  reference each other in both directions.
+- **`models`** imports only `internal/database`, `<domain>type` leaves (for a typed column such
+  as `paymenttype.PaymentCategoryEnum` on `Payment.Category`), the standard library and
+  third-party packages. It never imports a domain package or `httpx`. This keeps it a leaf, so
+  entities may reference each other in both directions.
 - **`<domain>type`** packages import no project package at all. This includes
   `httpx/dto/dtotype`.
 - **`httpx/dto`** imports `httpx/errors` and `dtotype`. **`httpx/errors`** imports `database`
@@ -531,10 +578,60 @@ func (u UpdateAccount) ParseForUpdate() map[string]any {
 }
 ```
 
+- Amount columns are `decimal.Decimal` (`*decimal.Decimal` when nullable, as `Payment.Remain`).
+  On its own it encodes to JSON as a **string**, so an entity with an amount is never returned
+  directly: the response DTO declares the field as `dtotype.Amount`, which encodes as an unquoted
+  number (`"ballance":1500.5`), as the contract requires.
+- An enum column uses its typed constant type from the domain's `<domain>type` leaf
+  (`Category paymenttype.PaymentCategoryEnum`).
+- A `bool` field has no `omitempty`, otherwise `false` would disappear from the response.
 - A nullable column is a pointer field (`*int`); a loaded relation is a pointer (`*Bank`, same `models` package).
 - The relation foreign key follows GORM's convention (`BankID` for relation `Bank`), so no
   `gorm` tag is needed. If a tag is needed, settings are separated by **semicolons**:
   `gorm:"foreignKey:ItemID;references:ID"`.
+
+### Amounts, Query Strings and Pagination
+
+- **`dtotype.Amount`** wraps `decimal.Decimal` for DTOs. It decodes only a JSON number (a quoted
+  string is rejected) and encodes as an unquoted number. `IsSafe()` is the NestJS
+  `isSafeAmount` rule: at most 15 significant digits and 8 decimals. A request DTO checks it with
+  the `amount` validate tag (`validate:"required,amount"`), registered on the shared validator
+  in `dtox`; a failure is reported with the tag `amount-precision-exceeded`. A required amount,
+  number or bool is a pointer field with `validate:"required"`, so that `0` and `false` are
+  accepted. (`account.CreateAccountDto` still does this check in `EnumValidation`; see the todo.)
+- **`EnumValidation` is only for enums.** A DTO with an enum field implements
+  `EnumValidation() *dtotype.DtoValidationFailed` and returns
+  `dtox.ValidateEnum(valids, value, "field")`, which builds the failure through the generic
+  `errorx.EnumFailed[T ~string](field, valids)`. An optional enum returns `nil` when empty.
+  The list of valid values comes from the type leaf (`paymenttype.PaymentCategories()`).
+- **Date-times on the wire** are `YYYY-MM-DD HH:mm:ss` in the configured time zone. A request
+  field is a `string` with `validate:"omitempty,datetimedto"`; the service parses it with
+  `time.ParseInLocation(dtotype.DateTimeLayout, ...)`. A response field is a `string` built
+  with `dtotype.FormatDateTime(value, location)`. (Account responses still send RFC 3339.)
+- **Response DTO functions live in the dto file** (`ToPaymentResponseDto`,
+  `ToGetAllPaymentsResponseDto`); a handler only validates, calls one service and calls them.
+- **Where clauses:** one condition per `Where` call, chained; never `AND` inside one string.
+  A column is qualified with its table (`payments.id`) only when the query has a join that
+  makes the name ambiguous; a joined association is addressed by its alias (`Account.user_id`).
+- **Query strings:** `dtox.ValidateQuery(req.URL.Query(), dto)` fills fields tagged
+  `query:"name"` (`int`, `*int`, `string`), then runs the same `validate` tags as a body DTO.
+  Defaults are the values already in the DTO passed in
+  (`GetAllAccountsDto{Page: 1, Size: 20}`); an optional filter is a `*int`.
+- **Pagination:** `Repository.Paginate(ctx, query, page, size)` returns
+  `database.Paginated[Model]{Rows, Count}`, ordered by `<table>.id`. The handler maps it to
+  `dtotype.PaginatedResponseDto[T]` (`{ rows, paginationData: { total } }`).
+- **A query with joins must qualify its columns** (`accounts.user_id`), because `banks` and
+  `units` also have `user_id`.
+- **`Repository.Delete(ctx, query)`** returns the number of deleted rows and refuses a nil query.
+- **Error constructors:** `errorx.NotFoundError(ctx)` (message `<ctx> not found`),
+  `errorx.ForbiddenError("user-not-related")`, `errorx.ConflictError("account-exist")`,
+  `errorx.UnprocessableError("insufficient-balance")`. `NotFoundMessageError` is to be deleted.
+- **A logic result type lives in the `<domain>type` leaf** (`paymenttype.SelectedAccount`), built
+  from plain fields so the leaf imports no project package. (`account.AccountStatisticItem` is
+  still in `account.logic.go`; see the todo.)
+- **Logic knows nothing about infrastructure:** no `net/http`, no DTO or validation packages.
+  Every method on a module ends with `Handler`, `Service` or `Logic`; there are no unsuffixed
+  helper methods.
 
 ### Repository Pattern (target)
 
@@ -549,7 +646,8 @@ initialization (a package-level `var` runs before `main`, so a stored database h
   `Create(ctx, tx, entity)`, `Update(ctx, query, changes)` (updates the non-nil fields from
   `ParseForUpdate`), `Delete(ctx, query)`, `Count(ctx, query)`.
 - Exists today: `Query`, `FindOne`, `FindOneById`, `FindAll`, `Create`, `Update`, `UpdateById`,
-  `DeleteById`. `Delete(ctx, query)`, `Count` and `database.WithTransaction` are still targets.
+  `DeleteById`, `Delete(ctx, query)`, `Paginate` and `database.WithTransaction(ctx, fn)`.
+  `Count` is still a target.
 - `tx *gorm.DB` is passed explicitly; `nil` means the shared pool. Methods that receive a
   query do not also take a `tx` — the transaction is bound when `Query(tx)` is called.
 - A missing row is `ErrNotFound` (through `CreateGromError`); services map it to a 404.
@@ -614,8 +712,9 @@ a short error-message string. 5xx details are logged, never sent to the client.
    service that called it decides which HTTP error that becomes.
 7. **Services only orchestrate**: `...Service` methods call repositories and logic, and return
    results. **A service never returns a response DTO**: it returns domain data (entities from
-   `models`, primitives such as a token string, or a plain result struct). Its error return is
-   always `*errorx.HandledError` (see Layer Contracts). **A service returns full entities**; it
+   `models`, primitives such as a token string, or a plain result struct). When it can fail, its
+   error return is `*errorx.HandledError`; a service that cannot fail returns only its data
+   (see Layer Contracts). **A service returns full entities**; it
    does not trim columns for one endpoint.
 8. **`PUT` for full updates** (all fields required), **`PATCH`** for partial (pointer-field DTO;
    `nil` means "not provided").
@@ -667,7 +766,7 @@ What each layer may return. The error type changes exactly once, in the service.
 | Layer   | Returns                              | Error type             |
 | ------- | ------------------------------------ | ---------------------- |
 | logic   | data                                 | `error` (plain)        |
-| service | domain data, never a response DTO    | `*errorx.HandledError` |
+| service | domain data, never a response DTO    | `*errorx.HandledError`, or none if it cannot fail |
 | handler | the response (DTO or entities)       | `*errorx.HandledError` |
 
 - **Logic returns `error`.** Logic knows nothing about HTTP, so it cannot choose a status code.
@@ -678,6 +777,11 @@ What each layer may return. The error type changes exactly once, in the service.
 - **`*errorx.HandledError`, and `nil` means success.** Every `errorx` constructor returns a
   pointer. A service returns `value, nil` on success, and callers test `if err != nil`. Never
   return or compare against an empty `errorx.HandledError{}`.
+- **A service that cannot fail returns no error.** `GetPaymentCategoriesService()` only returns
+  a hardcoded map, so its signature is `map[string]paymenttype.PaymentCategory` with no error.
+  The handler still returns `(response, *errorx.HandledError)` because the middleware requires
+  that shape, and passes `nil`. Add the error return the day the service gains a step that can
+  fail (a database call, a call to another service).
 - **The handler builds the response.** It parses and validates the request, calls the service,
   and shapes what the client receives. Response DTO types (`SigninResponseDto`) are named only
   in handlers:
@@ -770,6 +874,9 @@ Both follow the same pattern:
 - `priority` determines which account/share is drawn from first during a payment.
 
 #### Cross-Book Lookups (`user.ResolveTargetUserID`)
+
+Implemented as `user.ResolveTargetUserIdService`; today only `GET /account` uses it (the
+account module receives the user module as `account.UserInjects`).
 
 `GET /account`, `GET /bank` and `GET /unit` accept an optional `?userId=<id>` filter that
 looks up that data in a *related* user's own book. Each service resolves it through
@@ -1014,7 +1121,7 @@ not rollback**: every spec removes exactly what it created, through the same API
   for a related user whose own account already covers it (no debt).
 - **Exchange helper** does a fresh `GET /account/{id}` immediately before and after the mutating
   call, because `POST /exchange` creates a single row and returns no per-account balance.
-- Compare against typed constants (`payment.CategoryFood`), not string literals.
+- Compare against typed constants (`paymenttype.PaymentCategoryFood`), not string literals.
 - Assert on absent optional fields as absent, not as an explicit zero value.
 
 Current spec coverage: sign-in, account creation (duplicate bank+unit+owner rejected), income,
@@ -1135,6 +1242,12 @@ E2E_TEST_OTHER_USER_PASSWORD=...
 - `ballance` (note the spelling) is the field name used throughout — do not correct it.
 - Error messages are hyphenated strings, for example `unit-not-found`, `insufficient-balance`.
 - Payment/income categories are served by `GET /payment/categories` and `GET /income/categories`
-  from a hardcoded map in `payment.category.go` / `income.category.go` — each entry
-  `{ key, value }` keyed by a camelCase name (for example `gymFood: { key: GYM_FOOD,
-  value: "gym food" }`). Adding a category means adding the typed constant *and* the map entry.
+  from a hardcoded list. For payments: the typed constants live in
+  `internal/payment/paymenttype` (`PaymentCategoryEnum`, named `PaymentCategory<Name>`, for
+  example `PaymentCategoryGymFood = "GYM_FOOD"`), and `GetPaymentCategoryOptionsLogic` in
+  `payment.logic.go` returns them as a `map[string]paymenttype.PaymentCategory` keyed by a
+  camelCase name (`"gymFood": { key: "GYM_FOOD", value: "gym food" }`), which encodes to the same
+  JSON object the NestJS backend returns. Go encodes map keys in alphabetical order, so the key
+  order differs from NestJS; clients must not depend on it. Adding a category means adding the
+  typed constant *and* the map entry.
+  Income follows the same pattern (target).

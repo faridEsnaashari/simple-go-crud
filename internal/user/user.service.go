@@ -32,3 +32,28 @@ func (module *Module) FindRelatedUsersService(
 
 	return result, nil
 }
+
+func (module *Module) ResolveTargetUserIdService(
+	ctx context.Context,
+	requestedUserId *int,
+	user models.User,
+) (int, *errorx.HandledError) {
+	if requestedUserId == nil || *requestedUserId == 0 || *requestedUserId == user.ID {
+		return user.ID, nil
+	}
+
+	query := models.UserRelationRepository.
+		Query(nil).
+		Where("user_id = ? AND related_to = ?", user.ID, *requestedUserId)
+
+	relation, e := models.UserRelationRepository.FindOne(ctx, query)
+	if e != nil {
+		return 0, errorx.DatabaseError(e)
+	}
+
+	if relation.ID == 0 {
+		return 0, errorx.ForbiddenError("user-not-related")
+	}
+
+	return *requestedUserId, nil
+}

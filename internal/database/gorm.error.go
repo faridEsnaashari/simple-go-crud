@@ -7,8 +7,9 @@ import (
 )
 
 var (
-	ErrGormNotFound   = errors.New("record not found")
-	ErrGormForeignKey = errors.New("foreign key")
+	ErrGormNotFound            = errors.New("record not found")
+	ErrGormForeignKey          = errors.New("foreign key")
+	ErrDeleteWithoutConditions = errors.New("delete without conditions")
 )
 
 func CreateGromError(err error) error {
