@@ -13,11 +13,11 @@ var (
 )
 
 func CreateGromError(err error) error {
-	if err == gorm.ErrRecordNotFound {
+	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return ErrGormNotFound
 	}
 
-	if err == gorm.ErrForeignKeyViolated {
+	if errors.Is(err, gorm.ErrForeignKeyViolated) {
 		return ErrGormForeignKey
 	}
 	return err

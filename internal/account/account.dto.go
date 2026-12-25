@@ -21,18 +21,10 @@ type GetAccountStatisticDto struct {
 
 type CreateAccountDto struct {
 	OwnedBy  *int            `json:"ownedBy" validate:"required"`
-	Ballance *dtotype.Amount `json:"ballance" validate:"required"`
+	Ballance *dtotype.Amount `json:"ballance" validate:"required,amount"`
 	BankId   *int            `json:"bankId" validate:"required"`
 	UnitId   *int            `json:"unitId" validate:"required"`
 	Priority *int            `json:"priority" validate:"required"`
-}
-
-func (dto CreateAccountDto) EnumValidation() *dtotype.DtoValidationFailed {
-	if dto.Ballance != nil && !dto.Ballance.IsSafe() {
-		return &dtotype.DtoValidationFailed{Field: "ballance", Tag: dtotype.AmountPrecisionExceeded}
-	}
-
-	return nil
 }
 
 type AccountOwnerResponseDto struct {

@@ -1,6 +1,7 @@
 package errorx
 
 import (
+	"errors"
 	"fmt"
 	"net/http"
 
@@ -69,7 +70,7 @@ func ValidationError(errors []dtotype.DtoValidationFailed, serverErr error) *Han
 }
 
 func DatabaseError(err error) *HandledError {
-	if err == database.ErrGormNotFound {
+	if errors.Is(err, database.ErrGormNotFound) {
 		return &HandledError{
 			ErrorStatus: http.StatusNotFound,
 			Reason:      "record not found in database",
@@ -77,7 +78,7 @@ func DatabaseError(err error) *HandledError {
 		}
 	}
 
-	if err == database.ErrGormForeignKey {
+	if errors.Is(err, database.ErrGormForeignKey) {
 		return &HandledError{
 			ErrorStatus: http.StatusBadRequest,
 			Reason:      "record still in use",

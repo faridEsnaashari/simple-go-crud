@@ -1,6 +1,9 @@
 package database
 
-import "context"
+import (
+	"context"
+	"database/sql"
+)
 
 type CommonInjects interface {
 	GetDatabaseConfigs() Configs
@@ -10,6 +13,7 @@ type CommonInjects interface {
 
 type Module struct {
 	commonInjects CommonInjects
+	sqlDB         *sql.DB
 }
 
 func NewModule(ctx context.Context, commonInjects CommonInjects) (*Module, error) {
@@ -19,6 +23,8 @@ func NewModule(ctx context.Context, commonInjects CommonInjects) (*Module, error
 	if err != nil {
 		return nil, err
 	}
+
+	module.sqlDB = sqlDB
 
 	if err := module.newGorm(sqlDB); err != nil {
 		return nil, err

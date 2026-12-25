@@ -1,9 +1,13 @@
 package main
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"os"
+	"os/signal"
+	"syscall"
 	"time"
 
 	"a.com/test/internal/bootstrap"
@@ -11,8 +15,16 @@ import (
 )
 
 func main() {
-	modules := bootstrap.BootStrap()
+	if err := run(); err != nil {
+		logx.Error("MAIN_SERVER_ERROR", "err", err)
+		os.Exit(1)
+	}
 
+	logx.InfoString("MAIN_DEAD", "server stoped")
+}
+
+func run() error {
+	modules := bootstrap.BootStrap()
 	mux := http.NewServeMux()
 	mux = modules.UserModule.GenerateRoutes(modules.MiddlewareModule, mux)
 	mux = modules.AuthModule.GenerateRoutes(modules.MiddlewareModule, mux)
@@ -22,16 +34,34 @@ func main() {
 	mux = modules.AccountModule.GenerateRoutes(modules.MiddlewareModule, mux)
 
 	config := modules.CommonModule.MainConfigs
-	logx.InfoString("MAIN", fmt.Sprintf("running on port: %s", config.AppPort))
 	server := http.Server{
 		Addr:              config.AppPort,
 		Handler:           mux,
 		ReadHeaderTimeout: 60 * time.Second,
 	}
 
-	err := server.ListenAndServe()
-	if err != nil {
-		logx.Error("MAIN_SERVER_ERROR", "err", err)
-		os.Exit(1)
+	signalCtx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stop()
+
+	serverErrorCh := make(chan error, 1)
+	go func() {
+		logx.InfoString("MAIN", fmt.Sprintf("running on port: %s", config.AppPort))
+		err := server.ListenAndServe()
+		serverErrorCh <- err
+	}()
+
+	select {
+	case err := <-serverErrorCh:
+		return errors.Join(err, modules.DatabaseModule.Close())
+	case <-signalCtx.Done():
+		logx.InfoString("MAIN", "shutdown signal received")
 	}
+
+	tCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	shErr := server.Shutdown(tCtx)
+	clErr := modules.DatabaseModule.Close()
+
+	return errors.Join(shErr, clErr)
 }

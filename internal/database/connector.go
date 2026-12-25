@@ -58,3 +58,7 @@ func (module *Module) open(ctx context.Context) (*sql.DB, error) {
 
 	return db, nil
 }
+
+func (module *Module) Close() error {
+	return module.sqlDB.Close()
+}

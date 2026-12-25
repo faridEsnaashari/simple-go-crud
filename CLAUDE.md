@@ -58,7 +58,7 @@ when it is fixed.
 - **Route registration is in `main.go`**, not behind an exported constructor. The E2E plan needs
   `main` and the tests to build the HTTP handler through the same function.
 - **Passwords are compared in plaintext** (inherited from the NestJS backend).
-- **No tests yet**, no `pre-push` hook, no graceful shutdown, no `APP_ENV` switch (the code reads
+- **No tests yet**, no `pre-push` hook, no `APP_ENV` switch (the code reads
   `MYSQL_*` only).
 - **Small leftovers:** `internal/database/connector.go` contains code comments, which the no-comments rule forbids.
 
@@ -590,6 +590,21 @@ func (u UpdateAccount) ParseForUpdate() map[string]any {
   `gorm` tag is needed. If a tag is needed, settings are separated by **semicolons**:
   `gorm:"foreignKey:ItemID;references:ID"`.
 
+### Startup and Graceful Shutdown
+
+- `main` only calls `run()` and is the single place that calls `os.Exit`, so the deferred
+  calls in `run` always execute.
+- `run` starts `server.ListenAndServe` in a goroutine that reports on a **buffered** error
+  channel, then waits in a `select` for either a server error or `SIGINT`/`SIGTERM`
+  (`signal.NotifyContext`).
+- On a signal: `server.Shutdown` with a 5-second timeout (running requests may finish, new ones
+  are refused), then `DatabaseModule.Close()`; both errors are returned with `errors.Join`.
+- On a server error (for example the port is in use) the database is closed too and the
+  process exits with status 1.
+- The database module keeps the `*sql.DB` it opens so that `Close()` can release the pool.
+- The server sets only `ReadHeaderTimeout`; `ReadTimeout`, `WriteTimeout` and `IdleTimeout` are
+  still missing. A deploy must allow more than 5 seconds between `SIGTERM` and `SIGKILL`.
+
 ### Amounts, Query Strings and Pagination
 
 - **`dtotype.Amount`** wraps `decimal.Decimal` for DTOs. It decodes only a JSON number (a quoted
@@ -598,7 +613,7 @@ func (u UpdateAccount) ParseForUpdate() map[string]any {
   the `amount` validate tag (`validate:"required,amount"`), registered on the shared validator
   in `dtox`; a failure is reported with the tag `amount-precision-exceeded`. A required amount,
   number or bool is a pointer field with `validate:"required"`, so that `0` and `false` are
-  accepted. (`account.CreateAccountDto` still does this check in `EnumValidation`; see the todo.)
+  accepted.
 - **`EnumValidation` is only for enums.** A DTO with an enum field implements
   `EnumValidation() *dtotype.DtoValidationFailed` and returns
   `dtox.ValidateEnum(valids, value, "field")`, which builds the failure through the generic
